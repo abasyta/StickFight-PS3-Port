@@ -1,0 +1,38 @@
+name: Build PKG
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Game logic test
+        run: |
+          gcc -std=gnu99 -Wall -Werror -Iinclude tests/host_test.c source/game.c source/render.c -lm -o /tmp/host_test
+          /tmp/host_test
+
+      - name: Build PKG
+        run: docker run --rm -v "$PWD:/build" -w /build hldtux/ps3dev make pkg VERBOSE=1
+
+      - name: Upload PKG
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickarena-pkg
+          path: "*.pkg"
+          if-no-files-found: error
+
+      - name: Publish release (direct download from a phone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp stickarena.gnpdrm.pkg "StickArena-build${{ github.run_number }}-CFW.pkg"
+          gh release create "build-${{ github.run_number }}" StickArena-build*-CFW.pkg \
+            --title "Build ${{ github.run_number }}" --notes "Install on CFW: copy to USB, Install Package Files."

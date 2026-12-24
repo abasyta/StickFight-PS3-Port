@@ -1,0 +1,147 @@
+/* PS3 entry point: video, controllers and the frame loop (PSL1GHT). */
+#include <malloc.h>
+#include <string.h>
+#include <unistd.h>
+#include <ppu-types.h>
+#include <sysutil/video.h>
+#include <sysutil/sysutil.h>
+#include <rsx/gcm_sys.h>
+#include <rsx/rsx.h>
+#include <io/pad.h>
+
+#include "game.h"
+#include "render.h"
+
+#define CB_SIZE   0x100000
+#define HOST_SIZE (32 * 1024 * 1024)
+
+static volatile int running = 1;
+
+static void on_system_event(u64 status, u64 param, void *user)
+{
+    (void)param; (void)user;
+    if (status == SYSUTIL_EXIT_GAME)
+        running = 0;
+}
+
+static gcmContextData *init_video(u32 *buf_off, u32 **buf, int *w, int *h)
+{
+    gcmContextData *ctx = NULL;
+    videoState state;
+    videoResolution res;
+    videoConfiguration cfg;
+    void *host = memalign(1024 * 1024, HOST_SIZE);
+    int i;
+
+    if (!host) return NULL;
+    rsxInit(&ctx, CB_SIZE, HOST_SIZE, host);
+    if (!ctx) return NULL;
+    if (videoGetState(0, 0, &state) != 0 || state.state != 0) return NULL;
+    if (videoGetResolution(state.displayMode.resolution, &res) != 0) return NULL;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.resolution = state.displayMode.resolution;
+    cfg.format = VIDEO_BUFFER_FORMAT_XRGB;
+    cfg.pitch = res.width * sizeof(u32);
+    cfg.aspect = state.displayMode.aspect;
+    if (videoConfigure(0, &cfg, NULL, 0) != 0) return NULL;
+    gcmSetFlipMode(GCM_FLIP_VSYNC);
+
+    for (i = 0; i < 2; i++) {
+        buf[i] = (u32 *)rsxMemalign(64, res.width * res.height * sizeof(u32));
+        if (!buf[i]) return NULL;
+        rsxAddressToOffset(buf[i], &buf_off[i]);
+        if (gcmSetDisplayBuffer(i, buf_off[i], res.width * sizeof(u32),
+                                res.width, res.height) != 0)
+            return NULL;
+    }
+    *w = res.width;
+    *h = res.height;
+    gcmResetFlipStatus();
+    return ctx;
+}
+
+static void flip(gcmContextData *ctx, int id)
+{
+    __sync_synchronize();               /* finish CPU pixel writes first */
+    if (gcmSetFlip(ctx, id) == 0) {
+        rsxFlushBuffer(ctx);
+        gcmSetWaitFlip(ctx);
+    }
+}
+
+static void wait_flip(void)
+{
+    while (gcmGetFlipStatus() != 0)
+        usleep(200);
+    gcmResetFlipStatus();
+}
+
+static float stick(unsigned int v)
+{
+    float f = ((int)v - 128) / 127.0f;
+    if (f > -0.25f && f < 0.25f) return 0;
+    return f < -1 ? -1 : f > 1 ? 1 : f;
+}
+
+static void read_pads(Input in[NPLAYERS])
+{
+    /* ioPadGetData reports len == 0 when nothing changed, so keep state */
+    static Input last[NPLAYERS];
+    padInfo info;
+    padData data;
+    int i;
+
+    ioPadGetInfo(&info);
+    for (i = 0; i < NPLAYERS; i++) {
+        if (!info.status[i]) {
+            memset(&last[i], 0, sizeof(last[i]));
+        } else if (ioPadGetData(i, &data) == 0 && data.len > 0) {
+            float m = stick(data.ANA_L_H);
+            if (data.BTN_LEFT)  m = -1;
+            if (data.BTN_RIGHT) m = 1;
+            last[i].move = m;
+            last[i].jump = data.BTN_CROSS;
+            last[i].punch = data.BTN_SQUARE;
+        }
+        in[i] = last[i];
+    }
+}
+
+int main(void)
+{
+    gcmContextData *ctx;
+    u32 off[2], *buf[2];
+    int w, h, cur = 0;
+    Game game;
+    Input in[NPLAYERS];
+
+    ctx = init_video(off, buf, &w, &h);
+    if (!ctx) return 1;
+    ioPadInit(7);
+    sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_system_event, NULL);
+    game_init(&game);
+
+    memset(buf[1], 0, w * h * sizeof(u32));
+    flip(ctx, 1);
+
+    while (running) {
+        Surface s;
+        sysUtilCheckCallback();
+        read_pads(in);
+        game_update(&game, in, w, h);
+
+        wait_flip();
+        s.px = buf[cur];
+        s.w = w;
+        s.h = h;
+        render_game(&s, &game);
+        flip(ctx, cur);
+        cur ^= 1;
+    }
+
+    gcmSetWaitFlip(ctx);
+    rsxFinish(ctx, 1);
+    ioPadEnd();
+    return 0;
+}
