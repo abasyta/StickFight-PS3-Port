@@ -5,7 +5,9 @@ Original code, art and stages.
 
 ## Controls
 - Left stick / D-pad: move
-- Cross: jump
+- Right stick (or left stick / D-pad): aim in any direction
+- Guns kick you backwards: shoot downwards to fly
+- Cross / L1: jump (hold for higher)
 - Square / R1: punch, or shoot when holding a gun
 - PS button > Quit Game: exit
 

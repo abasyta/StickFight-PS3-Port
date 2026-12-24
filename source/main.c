@@ -105,10 +105,19 @@ static void read_pads(Input in[NPLAYERS])
             last[i].human = 1;
             if (ioPadGetData(i, &data) == 0 && data.len > 0) {
                 float m = stick(data.ANA_L_H);
+                float ax = stick(data.ANA_R_H), ay = stick(data.ANA_R_V);
                 if (data.BTN_LEFT)  m = -1;
                 if (data.BTN_RIGHT) m = 1;
+                if (ax == 0 && ay == 0) {       /* no right stick: aim with the left */
+                    ax = m;
+                    ay = stick(data.ANA_L_V);
+                    if (data.BTN_UP)   ay = -1;
+                    if (data.BTN_DOWN) ay = 1;
+                }
                 last[i].move = m;
-                last[i].jump = data.BTN_CROSS;
+                last[i].ax = ax;
+                last[i].ay = ay;
+                last[i].jump = data.BTN_CROSS || data.BTN_L1;
                 last[i].attack = data.BTN_SQUARE || data.BTN_R1;
             }
         }

@@ -40,6 +40,15 @@ static void shot(const char *dir, const char *name)
     free(s.px);
 }
 
+static void teleport(int i, float x, float y)
+{
+    Player *p = &g.pl[i];
+    int k;
+    p->x = x; p->y = y;
+    game_pose(p, p->p);
+    for (k = 0; k < NPOINTS; k++) p->old[k] = p->p[k];
+}
+
 static void all_human(void)
 {
     int i;
@@ -56,32 +65,37 @@ int main(int argc, char **argv)
     int down[NPLAYERS] = { 0 };
 
     all_human();                                /* jump reaches the ledges */
-    g.pl[2].x = -360; run(5);
-    in[2].jump = 1; run(60);
+    teleport(2, -360, 300); run(20);
+    in[2].jump = 1; run(70);
     assert(g.pl[2].grounded && g.pl[2].y == 130);
 
     all_human();                                /* pick up, shoot, hurt */
-    g.pl[2].x = -100; g.pl[3].x = 150;
+    teleport(2, -100, 300); teleport(3, 150, 300);
     g.drop[0] = (Drop){ W_PISTOL, 7, 30, -100, 300, 0, 0 };
     run(2);
     assert(g.pl[2].weapon == W_PISTOL);
-    g.pl[2].dir = 1;
-    run(15);
-    in[2].attack = 1; run(1); in[2].attack = 0; run(20);
+    run(20);
+    in[2].ax = 1; in[2].attack = 1; run(1); in[2].attack = 0; run(20);
     assert(g.pl[3].hp == 66 && g.pl[2].ammo == 6);
 
     all_human();                                /* a hit disarms */
-    g.pl[2].x = -30; g.pl[3].x = 30; g.pl[2].dir = 1;
+    teleport(2, -30, 300); teleport(3, 30, 300);
     g.pl[3].weapon = W_SHOTGUN; g.pl[3].ammo = 4;
-    in[2].attack = 1; run(12);
+    in[2].ax = 1; in[2].attack = 1; run(8);
     assert(g.pl[3].weapon == W_NONE && g.pl[3].ragdoll);
 
+    all_human();                                /* shooting down breaks the floor */
+    teleport(2, -60, 300); g.pl[2].weapon = W_PISTOL; g.pl[2].ammo = 7;
+    in[2].ay = 1; in[2].attack = 1; run(80);
+    for (k = 0, i = 0; i < g.nblocks; i++) k += g.block[i].hp <= 0;
+    assert(k >= 1);
+
     all_human();                                /* last one standing wins */
-    for (i = 1; i < NPLAYERS; i++) g.pl[i].y = KILL_Y + 1;
+    for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
     run(2);
     assert(g.winner == 0 && g.pl[0].score == 1);
-    run(160);
-    assert(g.round == 2 && !g.pl[1].dead);
+    run(300);
+    assert(g.round == 2 && g.stage == STAGE_CRATES && !g.pl[1].dead);
 
     memset(in, 0, sizeof(in));                  /* four bots, long soak */
     game_init(&g);
@@ -95,10 +109,15 @@ int main(int argc, char **argv)
             armed += p->weapon != W_NONE;
             down[k] = p->ragdoll && !p->dead ? down[k] + 1 : 0;
             assert(isfinite(p->x) && isfinite(p->y));
+            for (i = 0; i < NPOINTS; i++) assert(isfinite(p->p[i].x) && isfinite(p->p[i].y));
             assert(down[k] <= 400);
         }
         for (k = 0; k < MAX_BULLETS; k++) shots += g.bullet[k].life == 69;
-        if (f == 200)  shot(dir, "1_drop");
+        if (f == 200)  shot(dir, "1_ice");
+        if (g.stage == STAGE_CRATES && g.laser_t == 12) {
+            static int seen;
+            if (!seen++) shot(dir, "4_laser");
+        }
         if (dir && g.round >= 3) {
             static int taken;
             int live = 0, guns = 0;

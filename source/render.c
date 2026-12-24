@@ -107,19 +107,24 @@ static void world_line(const Surface *s, const Camera *c, float x0, float y0,
     capsule(s, to_screen(s, c, x0, y0), to_screen(s, c, x1, y1), r * c->zoom, col);
 }
 
-/* (x,y) is the grip; dir is where the barrel points. */
+/* (x,y) is the grip; (ax,ay) is where the barrel points. */
 static void draw_gun(const Surface *s, const Camera *c, int type,
-                     float x, float y, int dir)
+                     float x, float y, float ax, float ay)
 {
-    float len = type == W_SHOTGUN ? 34 : 18;
-    world_line(s, c, x - dir * 3, y - 3, x + dir * len, y - 3,
+    float len = type == W_SHOTGUN ? 34 : 19;
+    float nx = -ay, ny = ax;                        /* "below" the barrel */
+    if (ax < 0) { nx = -nx; ny = -ny; }
+    world_line(s, c, x - ax * 3 - nx * 3, y - ay * 3 - ny * 3,
+               x + ax * len - nx * 3, y + ay * len - ny * 3,
                type == W_SHOTGUN ? 4.5f : 3.5f, 0x00E9EEF5u);
-    world_line(s, c, x, y - 2, x - dir * 4, y + 7, 3.0f, 0x00E9EEF5u);
+    world_line(s, c, x, y, x - ax * 4 + nx * 8, y - ay * 4 + ny * 8, 3.0f, 0x00E9EEF5u);
     if (type == W_SHOTGUN)
-        world_line(s, c, x - dir * 4, y - 2, x - dir * 15, y + 5, 4.0f, 0x00C08552u);
+        world_line(s, c, x - ax * 4, y - ay * 4,
+                   x - ax * 15 + nx * 7, y - ay * 15 + ny * 7, 4.0f, 0x00C08552u);
 }
 
-static void draw_player(const Surface *s, const Game *g, int idx, int leader)
+static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
+                        int idx, int leader)
 {
     static const int limb[][2] = {
         { P_CHEST, P_ELBOW_L }, { P_ELBOW_L, P_HAND_L },
@@ -128,32 +133,23 @@ static void draw_player(const Surface *s, const Game *g, int idx, int leader)
         { P_HIP, P_KNEE_R },    { P_KNEE_R, P_FOOT_R },
         { P_CHEST, P_ELBOW_R }, { P_ELBOW_R, P_HAND_R },
     };
-    const Camera *cam = &g->cam;
-    const Player *pl = &g->pl[idx];
     Vec w[NPOINTS], p[NPOINTS], head;
     int i;
 
-    if (pl->ragdoll) {
-        for (i = 0; i < NPOINTS; i++) w[i] = pl->p[i];
-    } else {
-        game_pose(pl, w);
-        if (pl->getup_t > 0) {          /* blend from where the body lay */
-            float k = pl->getup_t / (float)GETUP_LEN;
-            for (i = 0; i < NPOINTS; i++) {
-                w[i].x += (pl->p[i].x - w[i].x) * k;
-                w[i].y += (pl->p[i].y - w[i].y) * k;
-            }
-        }
-    }
+    for (i = 0; i < NPOINTS; i++) w[i] = pl->p[i];
+
     for (i = 0; i < NPOINTS; i++)
         p[i] = to_screen(s, cam, w[i].x, w[i].y - 3);   /* lift by limb radius */
     for (i = 0; i < 10; i++)
         capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, pl->color);
     disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, pl->color);
 
+    disc(s, p[P_HAND_L].x, p[P_HAND_L].y, 4.5f * cam->zoom, pl->color);
+    disc(s, p[P_HAND_R].x, p[P_HAND_R].y, 4.5f * cam->zoom, pl->color);
+
     if (pl->dead) return;
     if (pl->weapon != W_NONE)
-        draw_gun(s, cam, pl->weapon, w[P_HAND_R].x, w[P_HAND_R].y, pl->dir);
+        draw_gun(s, cam, pl->weapon, w[P_HAND_R].x, w[P_HAND_R].y - 3, pl->ax, pl->ay);
 
     head = w[P_HEAD];
     if (idx == leader) {                /* crown for whoever is ahead */
@@ -179,7 +175,6 @@ static void draw_player(const Surface *s, const Game *g, int idx, int leader)
 void render_game(const Surface *s, const Game *g)
 {
     Camera c = g->cam;
-    Game view_game;
     const Camera *cam = &c;
     int i, j, leader = -1, best = 0, tie = 0;
 
@@ -190,8 +185,9 @@ void render_game(const Surface *s, const Game *g)
 
     /* night sky */
     for (i = 0; i < 12; i++) {
-        uint32_t col = ((uint32_t)(10 + i) << 16) |
-                       ((uint32_t)(17 + i * 2) << 8) | (uint32_t)(38 + i * 3);
+        uint32_t col = g->stage == STAGE_ICE
+            ? ((uint32_t)(10 + i) << 16) | ((uint32_t)(17 + i * 2) << 8) | (uint32_t)(38 + i * 3)
+            : ((uint32_t)(30 + i * 3) << 16) | ((uint32_t)(20 + i * 2) << 8) | (uint32_t)(28 + i);
         fill_rect(s, 0, s->h * i / 12, s->w, s->h * (i + 1) / 12, col);
     }
     /* far-off rounded hills, moving slower than the stage */
@@ -200,7 +196,8 @@ void render_game(const Surface *s, const Game *g)
         far.x *= 0.3f; far.y *= 0.3f;
         far.zoom = (c.zoom + s->h / 720.0f) * 0.5f;
         world_disc(s, &far, -780.0f + i * 260, 520.0f + (i * 83) % 140,
-                   190.0f + (i * 61) % 90, 0x00172244u);
+                   190.0f + (i * 61) % 90,
+                   g->stage == STAGE_ICE ? 0x00172244u : 0x00342430u);
     }
     /* drifting dust */
     for (i = 0; i < 60; i++) {
@@ -209,13 +206,39 @@ void render_game(const Surface *s, const Game *g)
         fill_rect(s, x, y, x + 2, y + 2, 0x005B6C9Cu);
     }
 
-    for (i = 0; i < g_nblocks; i++) {
-        const Block *b = &g_blocks[i];
-        world_rect(s, cam, b->x, b->y, b->w, b->h, 0x00275A6Eu);
-        world_rect(s, cam, b->x, b->y, b->w, 8, 0x00A8E6D9u);
-        for (j = 20; j < (int)b->w - 10; j += 44)       /* little drips */
-            world_disc(s, cam, b->x + j, b->y + 8,
-                       4.0f + (j * 7 + i) % 5, 0x00A8E6D9u);
+    for (i = 0; i < g->nblocks; i++) {
+        const Block *b = &g->block[i];
+        if (b->hp <= 0) continue;
+        if (g->stage == STAGE_ICE) {
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00BDF2F0u : 0x00275A6Eu);
+            world_rect(s, cam, b->x, b->y, b->w, 9, 0x00E8FBF8u);
+            for (j = 18; j < (int)b->w - 8; j += 40)        /* snow drips */
+                world_disc(s, cam, b->x + j, b->y + 9, 4.0f + (j * 7 + i) % 5, 0x00E8FBF8u);
+        } else {
+            uint32_t wood = b->flash ? 0x00F0D9A0u : 0x00805A2Cu;
+            world_rect(s, cam, b->x, b->y, b->w, b->h, 0x00B0813Fu);
+            world_rect(s, cam, b->x + 8, b->y + 8, b->w - 16, b->h - 16, wood);
+            world_line(s, cam, b->x + 8, b->y + b->h - 8, b->x + b->w - 8, b->y + 8,
+                       4.0f, 0x00B0813Fu);
+        }
+        if (b->hp <= 40) {                                  /* about to break */
+            world_line(s, cam, b->x + b->w * 0.3f, b->y, b->x + b->w * 0.5f,
+                       b->y + b->h * 0.6f, 1.5f, 0x000B1228u);
+            world_line(s, cam, b->x + b->w * 0.5f, b->y + b->h * 0.6f,
+                       b->x + b->w * 0.72f, b->y + b->h, 1.5f, 0x000B1228u);
+        }
+    }
+
+    if (g->laser_t > 0) {
+        float x = g->laser_x;
+        if (g->laser_t > LASER_FIRE) {          /* thin blinking warning */
+            if ((g->laser_t / 5) & 1)
+                world_rect(s, cam, x - 1.5f, -900, 3, 2000, 0x00E0405Au);
+        } else {
+            world_rect(s, cam, x - 30, -900, 60, 2000, 0x00A8243Cu);
+            world_rect(s, cam, x - 17, -900, 34, 2000, 0x00FF5C6Au);
+            world_rect(s, cam, x - 6, -900, 12, 2000, 0x00FFF0E8u);
+        }
     }
 
     for (i = 0; i < MAX_DROPS; i++) {
@@ -224,7 +247,7 @@ void render_game(const Surface *s, const Game *g)
         if (d->vy > 0)                  /* light beam: everyone sees it coming */
             world_rect(s, cam, d->x - 2, d->y - 190, 4, 170, 0x008A84B8u);
         world_disc(s, cam, d->x, d->y - 9, 15.0f + (g->frame / 8) % 4, 0x004A4A78u);
-        draw_gun(s, cam, d->type, d->x - 6, d->y - 8, 1);
+        draw_gun(s, cam, d->type, d->x - 6, d->y - 8, 1.0f, 0.0f);
     }
 
     for (i = 0; i < NPLAYERS; i++) {
@@ -233,11 +256,8 @@ void render_game(const Surface *s, const Game *g)
     }
     if (tie) leader = -1;
 
-    view_game.cam = c;                  /* shaken camera for the fighters */
-    for (i = 0; i < NPLAYERS; i++) {
-        view_game.pl[i] = g->pl[i];
-        draw_player(s, &view_game, i, leader);
-    }
+    for (i = 0; i < NPLAYERS; i++)
+        draw_player(s, &g->pl[i], cam, i, leader);
 
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
@@ -248,9 +268,13 @@ void render_game(const Surface *s, const Game *g)
     }
     for (i = 0; i < MAX_PARTS; i++) {
         const Part *p = &g->part[i];
-        if (p->life > 0)
-            world_disc(s, cam, p->x, p->y,
-                       p->size * (p->life > 12 ? 1.0f : p->life / 12.0f), p->color);
+        float r;
+        if (p->life <= 0) continue;
+        r = p->size * (p->life > 12 ? 1.0f : p->life / 12.0f);
+        if (p->square)
+            world_rect(s, cam, p->x - r, p->y - r, r * 2, r * 2, p->color);
+        else
+            world_disc(s, cam, p->x, p->y, r, p->color);
     }
 
     /* scoreboard */

@@ -61,20 +61,40 @@ void bot_think(Game *g, int me, Input *out)
         out->move = p->y > 140 ? 0.0f : (p->x > 0 ? -1.0f : 1.0f);
     }
 
-    /* never stroll off the stage */
-    if (p->grounded && out->move != 0 &&
-        game_floor_below(p->x + (out->move > 0 ? 45 : -45), p->y - 2) >= KILL_Y)
-        out->move = 0;
+    /* gaps: jump them if there is ground beyond, otherwise stay put */
+    if (p->grounded && out->move != 0) {
+        float s = out->move > 0 ? 1.0f : -1.0f;
+        if (game_floor_below(g, p->x + s * 40, p->y - 2) >= KILL_Y) {
+            if (game_floor_below(g, p->x + s * 110, p->y - 2) < KILL_Y ||
+                game_floor_below(g, p->x + s * 170, p->y - 2) < KILL_Y)
+                out->jump = !p->prev_jump;
+            else
+                out->move = 0;
+        }
+    }
+    if (!p->grounded && p->vy < 0) out->jump = 1;       /* full-height jumps */
+
+    /* step out from under the laser */
+    if (g->laser_t > 0 && fabsf(p->x - g->laser_x) < 60 && game_rand(g, 3) != 0)
+        out->move = p->x >= g->laser_x ? 1.0f : -1.0f;
 
     /* falling with nothing below: steer back to the middle */
-    if (!p->grounded && game_floor_below(p->x, p->y - 2) >= KILL_Y)
+    if (!p->grounded && game_floor_below(g, p->x, p->y - 2) >= KILL_Y)
         out->move = p->x > 0 ? -1.0f : 1.0f;
 
-    /* a human can dodge: bots hesitate before they shoot or swing */
-    if (enemy >= 0 && fabsf(dy) < 55 && dx * p->dir > 0) {
-        if (p->weapon != W_NONE)
-            out->attack = game_rand(g, 22) == 0;
-        else if (fabsf(dx) < 75)
-            out->attack = !p->prev_attack && game_rand(g, 10) == 0;
+    /* a human can dodge: bots hesitate, and their aim wobbles */
+    if (enemy >= 0) {
+        float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80);
+        float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
+        if (p->weapon != W_NONE) {
+            out->ax = ex / dist + (game_rand(g, 21) - 10) * 0.012f;
+            out->ay = ey / dist + (game_rand(g, 21) - 10) * 0.012f;
+            if (dist < 620)
+                out->attack = game_rand(g, 26) == 0;
+        } else if (dist < 80) {
+            out->ax = ex / dist;
+            out->ay = ey / dist;
+            out->attack = !p->prev_attack && game_rand(g, 9) == 0;
+        }
     }
 }
