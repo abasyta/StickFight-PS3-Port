@@ -48,7 +48,22 @@ void bot_think(Game *g, int me, Input *out)
     if (g->stage == STAGE_PIT && p->y > 300 && (p->weapon != W_NONE || p->hp < 60)) {
         out->move = p->x < 0 ? -1.0f : 1.0f;        /* run for the wall and climb */
         if (fabsf(p->x) > 230) out->jump = !p->prev_jump || p->vy < 0;
-    } else if (g->stage == STAGE_PIT || g->stage == STAGE_ARENA) {
+    } else if (g->stage == STAGE_LAVA) {
+        /* head for the next ledge up once the lava gets close */
+        if (g->lava - p->y < 200 || dy < -60) {
+            float best_x = 0, best_y = -1e9f;
+            for (i = 3; i < g->nblocks; i++) {
+                const Block *b = &g->block[i];
+                float cx = b->x + b->w / 2;
+                if (b->hp > 0 && b->y < p->y - 40 && b->y > best_y &&
+                    fabsf(cx - p->x) < 420) { best_y = b->y; best_x = cx; }
+            }
+            if (best_y > -1e8f) {
+                if (fabsf(best_x - p->x) > 40) out->move = best_x > p->x ? 1.0f : -1.0f;
+                if (p->grounded && fabsf(best_x - p->x) < 170) out->jump = !p->prev_jump;
+            }
+        }
+    } else if (g->stage >= STAGE_PIT) {
         if (p->grounded && dy < -60 && game_rand(g, 8) == 0) out->jump = 1;
     } else if (p->grounded && dy < -60) {
         if (p->y > 200) {                       /* floor -> nearest side ledge */

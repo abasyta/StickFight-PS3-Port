@@ -66,6 +66,22 @@ static void add_saw(Game *g, float x, float y, float r, float ax, float phase)
     s->x = s->hx = x; s->y = s->hy = y; s->r = r; s->ax = ax; s->phase = phase;
 }
 
+static Snake *add_snake(Game *g, float x, float y, int owner, int life)
+{
+    Snake *s = 0;
+    int i;
+    for (i = 0; i < g->nsnakes && !s; i++)
+        if (g->snake[i].hp <= 0) s = &g->snake[i];
+    if (!s) {
+        if (g->nsnakes >= MAX_SNAKES) return 0;
+        s = &g->snake[g->nsnakes++];
+    }
+    memset(s, 0, sizeof(*s));
+    s->x = x; s->y = y; s->vx = x < 0 ? 1.0f : -1.0f;
+    s->hp = 34; s->bite = 50; s->owner = owner; s->life = life;
+    return s;
+}
+
 static void build_stage(Game *g)
 {
     int i;
@@ -102,15 +118,28 @@ static void build_stage(Game *g)
         add_block(g, -560, 130, 270, 420, 0, 99999);
         add_block(g,  290, 130, 270, 420, 0, 99999);
         add_block(g, -290, PIT_FLOOR, 580, 190, 0, 99999);
-        for (i = 0; i < MAX_SNAKES; i++) {
-            Snake *s = &g->snake[g->nsnakes++];
-            s->x = -250.0f + i * 100; s->vx = i & 1 ? 1.0f : -1.0f;
-            s->hp = 34; s->bite = 90;
-        }
+        for (i = 0; i < 6; i++)
+            add_snake(g, -250.0f + i * 100, PIT_FLOOR, -1, 0);
         break;
     case STAGE_ARENA:                               /* flat: one huge saw and lasers */
         add_block(g, -520, 300, 1040, 90, 0, 99999);
         add_saw(g, 0, 302, 58, 440, 1.57f);
+        break;
+    case STAGE_RAIN:                                /* it is raining snakes */
+        add_block(g, -480, 300, 960, 80, 0, 99999);
+        add_block(g, -360, 130, 220, 26, 1, 120);
+        add_block(g,  140, 130, 220, 26, 1, 120);
+        break;
+    case STAGE_LAVA:                                /* climb: the floor is rising */
+        add_block(g, -500, 300, 260, 400, 0, 99999);
+        add_block(g,  240, 300, 260, 400, 0, 99999);
+        add_block(g, -180, 300, 360, 34, 0, 160);
+        add_block(g, -440, 160, 190, 26, 1, 150);
+        add_block(g,  250, 160, 190, 26, 1, 150);
+        add_block(g, -110,  30, 220, 26, 1, 150);
+        add_block(g, -340, -90, 170, 26, 1, 150);
+        add_block(g,  170, -90, 170, 26, 1, 150);
+        add_block(g,  -90, -210, 180, 26, 1, 150);
         break;
     default:                                        /* factory: belts and lifts */
         b = add_block(g, -520, 300, 500, 44, 0, 900); b->belt = -1.5f;
@@ -122,6 +151,8 @@ static void build_stage(Game *g)
         break;
     }
 }
+
+static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3 };
 
 static const Vec SPAWN[NPLAYERS] = {
     { -360, 130 }, { 360, 130 }, { -150, 300 }, { 150, 300 }
@@ -177,14 +208,15 @@ static void new_round(Game *g)
     if (g->stage == STAGE_PIT)
         for (i = 0; i < MAX_DROPS; i++) {
             Drop *d = &g->drop[i];
-            d->type = i == 0 ? W_ROCKET : i == 1 ? W_SHOTGUN : W_PISTOL;
-            d->ammo = d->type == W_ROCKET ? 3 : d->type == W_SHOTGUN ? 4 : 7;
+            d->type = i == 0 ? W_ROCKET : i == 1 ? W_SMG : i == 2 ? W_SHOTGUN : W_PISTOL;
+            d->ammo = AMMO[d->type];
             d->x = -180.0f + i * 120; d->y = PIT_FLOOR; d->age = 20;
         }
     memset(g->bullet, 0, sizeof(g->bullet));
     memset(g->part, 0, sizeof(g->part));
     g->drop_timer = 75;
     g->laser_t = 0;
+    g->lava = 640.0f;
     g->over_t = 0;
     g->round_t = 0;
     g->count = 3 * COUNT_STEP;
@@ -903,6 +935,7 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
 
 static void explode(Game *g, float x, float y, int owner);
 static void hurt_snake(Game *g, Snake *s, int dmg);
+static void damage(Game *g, int victim, int dmg, float ix, float iy);
 
 static int body_hit(const Player *pl, float x, float y, float r)
 {
@@ -944,7 +977,7 @@ static void check_punches(Game *g)
         for (k = 0; k < g->nsnakes && !a->has_hit; k++) {   /* stomp snakes */
             Snake *sn = &g->snake[k];
             if (sn->hp > 0 && fabsf(a->x + a->ax * 30 - sn->x) < 40 &&
-                a->y > PIT_FLOOR - 40) {
+                fabsf(a->y - sn->y) < 40) {
                 a->has_hit = 1;
                 hurt_snake(g, sn, 34);
                 g->sfx |= SFX_PUNCH;
@@ -993,7 +1026,7 @@ static void explode(Game *g, float x, float y, int owner)
                dx / d * 26 * f, dy / d * 22 * f - 8);
     }
     for (k = 0; k < g->nsnakes; k++)
-        if (fabsf(g->snake[k].x - x) < 120 && fabsf(PIT_FLOOR - y) < 120)
+        if (fabsf(g->snake[k].x - x) < 120 && fabsf(g->snake[k].y - y) < 120)
             hurt_snake(g, &g->snake[k], 100);
     for (k = 0; k < g->nblocks; k++) {
         Block *b = &g->block[k];
@@ -1012,20 +1045,23 @@ static void explode(Game *g, float x, float y, int owner)
 
 static float kick_shake(int weapon)
 {
-    return weapon == W_SHOTGUN ? 11.0f : weapon == W_ROCKET ? 9.0f : 4.0f;
+    return weapon == W_SHOTGUN ? 11.0f : weapon == W_ROCKET ? 9.0f :
+           weapon == W_SMG ? 3.0f : 4.0f;
 }
 
 static void fire(Game *g, int who)
 {
     Player *pl = &g->pl[who];
-    int rocket = pl->weapon == W_ROCKET;
-    int shots = pl->weapon == W_SHOTGUN ? 6 : 1, i, k;
+    int w = pl->weapon;
+    int rocket = w == W_ROCKET;
+    int shots = w == W_SHOTGUN ? 6 : 1, i, k;
     float sx = pl->x + pl->ax * 30, sy = pl->y - 80 + pl->ay * 30;
     float mx = pl->x + pl->ax * 62, my = pl->y - 82 + pl->ay * 62;
-    float speed = rocket ? 13.0f : 26.0f;
+    float speed = rocket ? 13.0f : w == W_GRENADE ? 14.0f : w == W_SNAKE ? 12.0f : 26.0f;
 
     for (k = 0; k < shots; k++) {
-        float spread = shots > 1 ? (k - 2.5f) * 1.7f : (game_rand(g, 11) - 5) * 0.12f;
+        float spread = shots > 1 ? (k - 2.5f) * 1.7f :
+                       (game_rand(g, 11) - 5) * (w == W_SMG ? 0.3f : 0.12f);
         for (i = 0; i < MAX_BULLETS; i++) {
             Bullet *b = &g->bullet[i];
             if (b->life > 0) continue;
@@ -1033,8 +1069,10 @@ static void fire(Game *g, int who)
             b->vx = pl->ax * speed - pl->ay * spread;
             b->vy = pl->ay * speed + pl->ax * spread;
             b->life = shots > 1 ? 16 : 70;
-            b->dmg = shots > 1 ? 13 : 27;
-            b->rocket = rocket;
+            b->dmg = shots > 1 ? 13 : w == W_SMG ? 9 : w == W_PISTOL ? 27 : 0;
+            b->kind = rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
+                      w == W_SNAKE ? B_SNAKE : B_LEAD;
+            if (b->kind == B_GRENADE || b->kind == B_SNAKE) b->vy -= 4.0f;  /* lob */
             b->owner = who;
             break;
         }
@@ -1044,7 +1082,8 @@ static void fire(Game *g, int who)
     emit(g, FX_SQUARE, pl->x, pl->y - 80, 0x00D9A441u, 1, 5.0f, 3.0f, 40);  /* casing */
     g->sfx |= shots > 1 || rocket ? SFX_SHOTGUN : SFX_SHOT;
     {   /* recoil you can ride: shoot downward to fly */
-        float kick = pl->weapon == W_SHOTGUN ? 13.0f : rocket ? 9.0f : 4.0f;
+        float kick = w == W_SHOTGUN ? 13.0f : rocket ? 9.0f : w == W_SMG ? 1.8f :
+                     w == W_PISTOL ? 4.0f : 1.0f;
         pl->vx -= pl->ax * kick;
         pl->vy -= pl->ay * kick + (kick > 5 ? 2.0f : 0.0f);
         pl->old[P_HAND_R].x += pl->ax * kick;
@@ -1052,12 +1091,60 @@ static void fire(Game *g, int who)
         pl->old[P_CHEST].x += pl->ax * kick * 0.7f;
         pl->old[P_HEAD].x += pl->ax * kick * 0.7f;
     }
-    pl->cooldown = pl->weapon == W_SHOTGUN ? 38 : rocket ? 55 : 14;
+    pl->cooldown = w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
+                   w == W_PISTOL ? 14 : 34;
     if (g->shake < (kick_shake(pl->weapon))) g->shake = kick_shake(pl->weapon);
     if (--pl->ammo <= 0) {
         pl->weapon = W_NONE;
         emit(g, FX_SQUARE, mx, my, 0x00808A9Au, 6, 4.0f, 4.0f, 40);
     }
+}
+
+static int solid_at(const Game *g, float x, float y)
+{
+    int i;
+    for (i = 0; i < g->nblocks; i++) {
+        const Block *b = &g->block[i];
+        if (b->hp > 0 && x > b->x && x < b->x + b->w && y > b->y && y < b->y + b->h)
+            return 1;
+    }
+    for (i = 0; i < g->ncrates; i++) {
+        float top = game_crate_top(&g->crate[i], x, 0);
+        if (top < 1e8f && y > top && y < top + g->crate[i].size) return 1;
+    }
+    return 0;
+}
+
+/* Grenades bounce until the fuse runs out; snake eggs hatch where they land. */
+static void update_lob(Game *g, Bullet *b)
+{
+    int j;
+    b->vy += 0.55f;
+    if (solid_at(g, b->x + b->vx, b->y)) b->vx *= -0.6f;
+    else b->x += b->vx;
+    if (solid_at(g, b->x, b->y + b->vy)) {
+        if (b->kind == B_SNAKE && b->vy > 0) {
+            add_snake(g, b->x, game_floor_below(g, b->x, b->y - 2), b->owner, 420);
+            emit(g, FX_SMOKE, b->x, b->y, 0x009BD24Au, 8, 2.0f, 12.0f, 26);
+            b->life = 0;
+            return;
+        }
+        b->vy *= -0.5f;
+        b->vx *= 0.8f;
+    } else {
+        b->y += b->vy;
+    }
+    if (b->kind == B_GRENADE) {
+        int touch = 0;
+        for (j = 0; j < NPLAYERS; j++)
+            if (j != b->owner && !g->pl[j].dead && body_hit(&g->pl[j], b->x, b->y, 4))
+                touch = 1;
+        if (touch || b->life == 0) {
+            b->life = 0;
+            explode(g, b->x, b->y, b->owner);
+        }
+    }
+    if (b->y > KILL_Y) b->life = 0;
 }
 
 static void update_bullets(Game *g)
@@ -1067,7 +1154,11 @@ static void update_bullets(Game *g)
         Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
         b->life--;
-        if (b->rocket) {
+        if (b->kind == B_GRENADE || b->kind == B_SNAKE) {
+            update_lob(g, b);
+            continue;
+        }
+        if (b->kind == B_ROCKET) {
             b->vx *= 1.015f; b->vy *= 1.015f;
             emit(g, FX_SMOKE, b->x, b->y, 0x00908A98u, 1, 0.8f, 9.0f, 24);
             emit(g, FX_DOT, b->x, b->y, 0x00FF9A2Eu, 1, 1.5f, 5.0f, 10);
@@ -1079,7 +1170,7 @@ static void update_bullets(Game *g)
             for (j = 0; j < NPLAYERS && !hit; j++) {
                 if (j == b->owner || !body_hit(&g->pl[j], b->x, b->y, 0)) continue;
                 hit = 1;
-                if (!b->rocket) {
+                if (b->kind != B_ROCKET) {
                     impact(g, b->x, b->y, g->pl[j].color);
                     if (!g->pl[j].dead) g->freeze = 3;
                     damage(g, j, b->dmg, b->vx * 0.45f, b->vy * 0.3f - 5.0f);
@@ -1088,7 +1179,7 @@ static void update_bullets(Game *g)
             for (k = 0; k < g->nsnakes && !hit; k++) {
                 Snake *sn = &g->snake[k];
                 if (sn->hp > 0 && fabsf(b->x - sn->x) < 24 &&
-                    b->y > PIT_FLOOR - 24 && b->y < PIT_FLOOR + 4) {
+                    b->y > sn->y - 24 && b->y < sn->y + 4) {
                     hit = 1;
                     hurt_snake(g, sn, b->dmg);
                 }
@@ -1098,7 +1189,7 @@ static void update_bullets(Game *g)
                 if (bl->hp > 0 && b->x > bl->x && b->x < bl->x + bl->w &&
                     b->y > bl->y && b->y < bl->y + bl->h) {
                     hit = 1;
-                    if (!b->rocket) hurt_block(g, bl, b->dmg);
+                    if (b->kind != B_ROCKET) hurt_block(g, bl, b->dmg);
                 }
             }
             for (k = 0; k < g->ncrates && !hit; k++) {
@@ -1108,12 +1199,12 @@ static void update_bullets(Game *g)
                 if (c->hp > 0 && fabsf(dx * ca + dy * sa) < c->size / 2 &&
                     fabsf(dy * ca - dx * sa) < c->size / 2) {
                     hit = 1;
-                    if (!b->rocket)
+                    if (b->kind != B_ROCKET)
                         hurt_crate(g, c, b->dmg, (dx * b->vy - dy * b->vx) * 0.00005f);
                 }
             }
             if (hit) {
-                if (b->rocket) explode(g, b->x, b->y, b->owner);
+                if (b->kind == B_ROCKET) explode(g, b->x, b->y, b->owner);
                 else emit(g, FX_SPARK, b->x, b->y, 0x00FFF3A8u, 6, 8.0f, 2.0f, 10);
                 b->life = 0;
             }
@@ -1126,11 +1217,14 @@ static void update_drops(Game *g)
     int i, j, k;
 
     if (--g->drop_timer <= 0) {
-        int roll = game_rand(g, 10);
-        int type = roll < 5 ? W_PISTOL : roll < 8 ? W_SHOTGUN : W_ROCKET;
+        static const int TABLE[12] = {
+            W_PISTOL, W_PISTOL, W_PISTOL, W_SHOTGUN, W_SHOTGUN, W_SMG,
+            W_SMG, W_SMG, W_ROCKET, W_GRENADE, W_GRENADE, W_SNAKE
+        };
+        int type = TABLE[game_rand(g, 12)];
         int n = game_rand(g, 6) == 0 ? 3 : 1;          /* sometimes it rains */
         for (i = 0; i < n; i++)
-            add_drop(g, type, type == W_SHOTGUN ? 4 : type == W_ROCKET ? 3 : 7,
+            add_drop(g, type, AMMO[type],
                      (float)(game_rand(g, g->stage == STAGE_PIT ? 480 : 900) -
                              (g->stage == STAGE_PIT ? 240 : 450)), -560.0f - i * 90, 0, 3);
         g->drop_timer = 190 + game_rand(g, 120);
@@ -1241,28 +1335,56 @@ static void hurt_snake(Game *g, Snake *s, int dmg)
 {
     if (s->hp <= 0) return;
     s->hp -= dmg;
-    emit(g, FX_DOT, s->x, PIT_FLOOR - 8, 0x009BD24Au, 8, 5.0f, 4.0f, 26);
+    emit(g, FX_DOT, s->x, s->y - 8, 0x009BD24Au, 8, 5.0f, 4.0f, 26);
 }
 
 static void update_snakes(Game *g)
 {
     int i, j;
+
+    if (g->stage == STAGE_RAIN && g->over_t == 0 && g->round_t > 60 &&
+        game_rand(g, 75) == 0) {
+        Snake *s = add_snake(g, (float)(game_rand(g, 900) - 450), -520, -1, 600);
+        if (s) s->vy = 2;
+    }
+
     for (i = 0; i < g->nsnakes; i++) {
         Snake *s = &g->snake[i];
-        float best = 1e9f, want = 0;
+        float best = 1e9f, want = 0, floor;
         int prey = -1;
         if (s->hp <= 0) continue;
         if (s->bite > 0) s->bite--;
+        if (s->life > 0 && --s->life == 0) {
+            s->hp = 0;
+            emit(g, FX_SMOKE, s->x, s->y - 8, 0x009BD24Au, 5, 2.0f, 10.0f, 22);
+            continue;
+        }
+        floor = game_floor_below(g, s->x, s->y - 10);
+        if (s->y < floor - 1) {                     /* falling */
+            s->vy = fminf(s->vy + 0.4f, 9.0f);
+            s->y = fminf(s->y + s->vy, floor);
+            if (s->y > KILL_Y - 2) s->hp = 0;
+        } else {
+            s->y = floor;
+            s->vy = 0;
+        }
         for (j = 0; j < NPLAYERS; j++) {
             const Player *p = &g->pl[j];
             float px = p->p[P_HIP].x, d = fabsf(px - s->x);
-            if (p->dead || p->p[P_HIP].y < PIT_FLOOR - 70 || d > best) continue;
+            if (p->dead || j == s->owner || fabsf(p->p[P_HIP].y - s->y) > 90 || d > best)
+                continue;
             best = d; prey = j; want = px > s->x ? 1.0f : -1.0f;
         }
-        if (prey >= 0) s->vx += (want * 1.5f - s->vx) * 0.08f;
-        else if (s->x < -255 || s->x > 255) s->vx = s->x < 0 ? 1.0f : -1.0f;
-        s->x = clampf(s->x + s->vx, -268, 268);
-        if (prey >= 0 && best < 30 && s->bite == 0) {
+        if (prey >= 0) s->vx += (want * 1.7f - s->vx) * 0.08f;
+        else if (fabsf(s->vx) < 0.5f) s->vx = s->x < 0 ? 1.0f : -1.0f;
+        /* turn back at edges and walls */
+        if (s->vy == 0 && game_floor_below(g, s->x + s->vx * 12, s->y - 10) > s->y + 20)
+            s->vx = -s->vx;
+        else
+            s->x += s->vx;
+        if (g->stage == STAGE_PIT && s->y > 300) s->x = clampf(s->x, -268, 268);
+        if (prey >= 0 && best < 30 && s->bite == 0 &&
+            fabsf(g->pl[prey].p[P_FOOT_L].y - s->y) < 40) {
             Player *p = &g->pl[prey];
             s->bite = 34;
             p->hp -= 6;
@@ -1270,6 +1392,24 @@ static void update_snakes(Game *g)
             g->sfx |= SFX_PUNCH;
             if (p->hp <= 0) damage(g, prey, 1, 0, -6);
         }
+    }
+}
+
+/* Lava creeps up, so staying low is not an option. */
+static void update_lava(Game *g)
+{
+    int i;
+    if (g->stage != STAGE_LAVA) return;
+    if (g->round_t > 240 && g->lava > -120 && g->over_t == 0)
+        g->lava -= 0.32f;
+    if (g->frame % 4 == 0)
+        emit(g, FX_DOT, (float)(game_rand(g, 1000) - 500), g->lava, 0x00FF9A2Eu,
+             1, 4.0f, 4.0f, 30);
+    for (i = 0; i < NPLAYERS; i++) {
+        Player *p = &g->pl[i];
+        if (p->dead || p->p[P_HIP].y + 30 < g->lava) continue;
+        emit(g, FX_SMOKE, p->p[P_HIP].x, g->lava, 0x00403038u, 10, 3.0f, 16.0f, 40);
+        damage(g, i, 100, 0, -14);
     }
 }
 
@@ -1422,6 +1562,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     update_drops(g);
     update_laser(g);
     update_snakes(g);
+    update_lava(g);
     update_parts(g);
     for (i = 0; i < NPLAYERS; i++)
         for (j = i + 1; j < NPLAYERS; j++)

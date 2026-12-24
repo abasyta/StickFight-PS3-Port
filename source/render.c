@@ -209,7 +209,7 @@ static void world_line(const Surface *s, const Camera *c, float x0, float y0,
 static void draw_gun(const Surface *s, const Camera *c, int type,
                      float x, float y, float ax, float ay)
 {
-    float len = type == W_SHOTGUN ? 34 : 19;
+    float len = type == W_SHOTGUN ? 34 : type == W_SMG ? 27 : 19;
     float nx = -ay, ny = ax;                        /* "below" the barrel */
     if (ax < 0) { nx = -nx; ny = -ny; }
     if (type == W_ROCKET) {
@@ -220,6 +220,24 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
         world_line(s, c, x, y, x + nx * 9, y + ny * 9, 3.0f, 0x00E9EEF5u);
         return;
     }
+    if (type == W_GRENADE) {                        /* launcher: fat barrel */
+        world_line(s, c, x - nx * 3, y - ny * 3, x + ax * 22 - nx * 3,
+                   y + ay * 22 - ny * 3, 8.0f, 0x00556B45u);
+        world_line(s, c, x, y, x + nx * 9, y + ny * 9, 3.5f, 0x00E9EEF5u);
+        return;
+    }
+    if (type == W_SNAKE) {                          /* a very angry hose */
+        int i;
+        for (i = 0; i < 6; i++)
+            world_disc(s, c, x + ax * i * 6 - nx * (3 + sinf(i * 1.4f) * 3),
+                       y + ay * i * 6 - ny * (3 + sinf(i * 1.4f) * 3),
+                       3.5f + i * 0.45f, 0x009BD24Au);
+        world_disc(s, c, x + ax * 33 - nx * 5, y + ay * 33 - ny * 5, 2.0f, 0x00FF4A5Au);
+        return;
+    }
+    if (type == W_SMG)                              /* magazine */
+        world_line(s, c, x + ax * 10, y + ay * 10, x + ax * 10 + nx * 11,
+                   y + ay * 10 + ny * 11, 3.5f, 0x00808A9Au);
     world_line(s, c, x - ax * 3 - nx * 3, y - ay * 3 - ny * 3,
                x + ax * len - nx * 3, y + ay * len - ny * 3,
                type == W_SHOTGUN ? 4.5f : 3.5f, 0x00E9EEF5u);
@@ -309,9 +327,11 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
         { 16, 20, 28,   44, 52, 64 },   /* factory: steel */
         {  8, 18, 16,   26, 46, 34 },   /* pit: swamp */
         { 26, 14, 34,   70, 34, 62 },   /* arena: violet */
+        { 12, 22, 30,   30, 58, 52 },   /* snake rain: jungle */
+        { 24,  8,  8,   92, 28, 14 },   /* lava */
     };
-    static const uint32_t FAR[NSTAGES]  = { 0x00172A4Au, 0x003A2630u, 0x00433040u, 0x00232B38u, 0x00183028u, 0x003E2448u };
-    static const uint32_t NEAR[NSTAGES] = { 0x00122038u, 0x002A1B24u, 0x0032222Eu, 0x001A212Cu, 0x0012241Eu, 0x002E1A38u };
+    static const uint32_t FAR[NSTAGES]  = { 0x00172A4Au, 0x003A2630u, 0x00433040u, 0x00232B38u, 0x00183028u, 0x003E2448u, 0x00163530u, 0x003A1210u };
+    static const uint32_t NEAR[NSTAGES] = { 0x00122038u, 0x002A1B24u, 0x0032222Eu, 0x001A212Cu, 0x0012241Eu, 0x002E1A38u, 0x00102824u, 0x00280C0Au };
     const int *k = SKY[g->stage];
     Camera far = *c;
     int i, j;
@@ -335,9 +355,11 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
         if (g->stage == STAGE_ICE) {                /* peaks */
             for (j = 0; j < 10; j++)
                 world_rect(s, &far, x - j * 17, top + j * 34, 20 + j * 34, 36, FAR[0]);
-        } else if (g->stage == STAGE_CRATES || g->stage == STAGE_PIT) {
+        } else if (g->stage == STAGE_CRATES || g->stage == STAGE_PIT ||
+                   g->stage == STAGE_RAIN) {
             world_disc(s, &far, x, 520 + (i * 83) % 140, 190.0f + (i * 61) % 90, FAR[1]);
-        } else if (g->stage == STAGE_CHAINS || g->stage == STAGE_ARENA) {
+        } else if (g->stage == STAGE_CHAINS || g->stage == STAGE_ARENA ||
+                   g->stage == STAGE_LAVA) {
             world_rect(s, &far, x, top, 90, 900, FAR[2]);
             for (j = 0; j < 3; j++)
                 world_rect(s, &far, x + j * 34, top - 26, 22, 28, FAR[2]);
@@ -388,9 +410,10 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
             world_rect(s, cam, b->x, b->y, b->w, 9, 0x00E8FBF8u);
             for (j = 18; j < (int)b->w - 8; j += 40)        /* snow drips */
                 world_disc(s, cam, b->x + j, b->y + 9, 4.0f + (j * 7 + i) % 5, 0x00E8FBF8u);
-        } else if (g->stage == STAGE_PIT || g->stage == STAGE_ARENA) {
-            uint32_t stone = g->stage == STAGE_PIT ? 0x00344A3Cu : 0x0043304Eu;
-            uint32_t top = g->stage == STAGE_PIT ? 0x0086B05Au : 0x00E58AC0u;
+        } else if (g->stage >= STAGE_PIT) {
+            static const uint32_t STONE[4] = { 0x00344A3Cu, 0x0043304Eu, 0x002E4A44u, 0x00241416u };
+            static const uint32_t TOP[4] = { 0x0086B05Au, 0x00E58AC0u, 0x004FC08Au, 0x00FF8A3Au };
+            uint32_t stone = STONE[g->stage - STAGE_PIT], top = TOP[g->stage - STAGE_PIT];
             world_rect(s, cam, b->x, b->y, b->w, b->h, stone);
             world_rect(s, cam, b->x, b->y, b->w, 9, top);
             for (j = 30; j < (int)b->w - 10; j += 70)       /* pebbles */
@@ -455,13 +478,13 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
         uint32_t skin = i & 1 ? 0x009BD24Au : 0x00C9B23Au;
         if (sn->hp <= 0) continue;
         for (j = 6; j >= 0; j--)
-            world_disc(s, cam, sn->x - d * j * 8, PIT_FLOOR - 6 - sinf(t - j * 0.9f) * 4,
+            world_disc(s, cam, sn->x - d * j * 8, sn->y - 6 - sinf(t - j * 0.9f) * 4,
                        7.0f - j * 0.7f, skin);
-        world_disc(s, cam, sn->x + d * 5, PIT_FLOOR - 12, 7.5f, skin);
-        world_disc(s, cam, sn->x + d * 7, PIT_FLOOR - 14, 2.0f, 0x00101410u);
+        world_disc(s, cam, sn->x + d * 5, sn->y - 12, 7.5f, skin);
+        world_disc(s, cam, sn->x + d * 7, sn->y - 14, 2.0f, 0x00101410u);
         if (sn->bite > 24 || ((g->frame / 9 + i) & 3) == 0)     /* tongue */
-            world_line(s, cam, sn->x + d * 11, PIT_FLOOR - 10,
-                       sn->x + d * 21, PIT_FLOOR - 9, 1.2f, 0x00FF4A5Au);
+            world_line(s, cam, sn->x + d * 11, sn->y - 10,
+                       sn->x + d * 21, sn->y - 9, 1.2f, 0x00FF4A5Au);
     }
 
     for (i = 0; i < g->nsaws; i++) {
@@ -494,6 +517,15 @@ void render_game(const Surface *s, const Game *g)
 
     draw_world(s, g, cam);
 
+    if (g->stage == STAGE_LAVA) {
+        Vec v = to_screen(s, cam, 0, g->lava);
+        for (j = 0; j < 34; j++)                        /* rolling surface */
+            world_disc(s, cam, -700.0f + j * 43, g->lava + 8 +
+                       sinf(g->frame * 0.08f + j * 1.3f) * 6, 27, 0x00FF7A1Eu);
+        fill_rect(s, 0, (int)(v.y + 14 * cam->zoom), s->w, s->h, 0x00E04A12u);
+        fill_rect(s, 0, (int)(v.y + 70 * cam->zoom), s->w, s->h, 0x00A82A0Au);
+    }
+
     if (g->laser_t > 0) {
         float x = g->laser_x;
         if (g->laser_t > LASER_FIRE) {          /* thin blinking warning */
@@ -512,7 +544,8 @@ void render_game(const Surface *s, const Game *g)
         if (d->vy > 0)                  /* light beam: everyone sees it coming */
             world_rect(s, cam, d->x - 2, d->y - 190, 4, 170, 0x008A84B8u);
         glow(s, cam, d->x, d->y - 9, 34.0f + (g->frame / 8) % 5,
-             d->type == W_ROCKET ? 0x00FF7A4Au : d->type == W_SHOTGUN ? 0x00FFC24Au : 0x007FD0FFu, 170);
+             d->type == W_ROCKET ? 0x00FF7A4Au : d->type == W_SNAKE ? 0x009BD24Au :
+             d->type == W_GRENADE ? 0x00FF5060u : d->type == W_SMG ? 0x00D080FFu : d->type == W_SHOTGUN ? 0x00FFC24Au : 0x007FD0FFu, 170);
         draw_gun(s, cam, d->type, d->x - 6, d->y - 8, cosf(d->spin), sinf(d->spin));
     }
 
@@ -528,8 +561,19 @@ void render_game(const Surface *s, const Game *g)
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
-        glow(s, cam, b->x, b->y, b->rocket ? 34 : 18, 0x00FFA63Au, 190);
-        if (b->rocket) {
+        if (b->kind == B_GRENADE) {
+            world_disc(s, cam, b->x, b->y, 8.0f, 0x00556B45u);
+            if ((b->life / 6) & 1) glow(s, cam, b->x, b->y, 18, 0x00FF4030u, 220);
+            continue;
+        }
+        if (b->kind == B_SNAKE) {
+            for (j = 0; j < 5; j++)
+                world_disc(s, cam, b->x - b->vx * j * 0.5f, b->y - b->vy * j * 0.5f +
+                           sinf(g->frame * 0.6f + j) * 4, 6.0f - j * 0.7f, 0x009BD24Au);
+            continue;
+        }
+        glow(s, cam, b->x, b->y, b->kind == B_ROCKET ? 34 : 18, 0x00FFA63Au, 190);
+        if (b->kind == B_ROCKET) {
             world_line(s, cam, b->x - b->vx, b->y - b->vy, b->x, b->y, 6.0f, 0x00E9EEF5u);
             world_disc(s, cam, b->x, b->y, 6.0f, 0x00FF6A3Du);
         } else {

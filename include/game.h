@@ -11,15 +11,16 @@
 #define MAX_CRATES  8
 #define MAX_SAWS    3
 #define SCARF       4
-#define MAX_SNAKES  6
+#define MAX_SNAKES  14
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   16
 
 enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
-enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET };
-enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, STAGE_PIT, STAGE_ARENA, NSTAGES };
+enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE, NWEAPONS };
+enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE };
+enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, STAGE_PIT, STAGE_ARENA, STAGE_RAIN, STAGE_LAVA, NSTAGES };
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
        SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512 };
@@ -35,7 +36,8 @@ typedef struct {
 /* A loose crate: turns under whoever stands off-centre. x,y = its centre. */
 typedef struct { float x, y, hy, vy, ang, av, size; int hp, flash; } Crate;
 typedef struct { float x, y, r, hx, hy, ax, phase; } Saw;
-typedef struct { float x, vx; int hp, bite; } Snake;
+/* owner: who threw it (-1: wild). life: frames left, 0 = stays forever. */
+typedef struct { float x, y, vx, vy; int hp, bite, owner, life; } Snake;
 
 typedef struct {
     float move;            /* -1 .. 1 */
@@ -62,7 +64,7 @@ typedef struct {
 } Player;
 
 typedef struct { int type, ammo, age, thrower, hot; float x, y, vx, vy, spin; } Drop;
-typedef struct { int life, owner, dmg, rocket; float x, y, vx, vy; } Bullet;
+typedef struct { int life, owner, dmg, kind; float x, y, vx, vy; } Bullet;
 typedef struct { int life, max, kind; float x, y, vx, vy, size; uint32_t color; } Part;
 typedef struct { float x, y, zoom; } Camera;
 
@@ -83,6 +85,7 @@ typedef struct {
     int count;                      /* frames left in the 3-2-1 countdown */
     int laser_t; float laser_x;     /* crate stage only */
     float shake;
+    float lava;                     /* height of the lava surface */
     unsigned int sfx;               /* sounds to start this frame */
 } Game;
 

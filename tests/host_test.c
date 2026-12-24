@@ -122,11 +122,28 @@ int main(int argc, char **argv)
     run(30);
     assert(!g.pl[3].ragdoll);
 
+    all_human();                                /* every new gun does something */
+    for (k = W_SMG; k < NWEAPONS; k++) {
+        all_human();
+        teleport(2, -100, 300); teleport(3, 90, 300);
+        g.pl[2].weapon = k; g.pl[2].ammo = 3;
+        in[2].ax = 1; in[2].ay = k == W_SMG ? 0 : -0.1f; in[2].attack = 1;
+        run(200);
+        assert(g.pl[3].hp < 100);
+    }
+
+    all_human();                                /* lava wins against anyone idle */
+    g.round = STAGE_LAVA;
+    game_next_round(&g);
+    g.count = 0;
+    run(2600);
+    assert(g.round > STAGE_LAVA + 1 || g.pl[0].dead);
+
     all_human();                                /* snakes bite in the pit */
     g.round = STAGE_PIT;
     game_next_round(&g);
     g.count = 0;
-    assert(g.stage == STAGE_PIT && g.nsnakes == MAX_SNAKES);
+    assert(g.stage == STAGE_PIT && g.nsnakes == 6);
     teleport(0, 0, PIT_FLOOR); run(400);
     assert(g.pl[0].hp < 100);
 
