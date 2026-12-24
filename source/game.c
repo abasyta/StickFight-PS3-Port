@@ -670,16 +670,50 @@ static void update_walking(Game *g, Player *pl, const Input *in)
             }
         }
         for (i = 0; i < g->ncrates; i++) {
-            float s = 0, top = game_crate_top(&g->crate[i], pl->x, &s);
-            int stick = was && pl->on_crate == i && pl->vy >= 0 && top - pl->y < 16;
+            /* both feet count, so standing on a corner works; a jump that
+               arrives a little low is pulled up onto the lid */
+            float s = 0, top = 1e9f;
+            int k, stick;
+            for (k = -1; k <= 1; k++) {
+                float sk = 0, tk = game_crate_top(&g->crate[i], pl->x + k * 13, &sk);
+                if (tk < top) { top = tk; s = sk; }
+            }
             if (top > 1e8f) continue;
-            if (stick || (pl->vy >= 0 && prev_y <= top + 14 && pl->y >= top)) {
+            stick = was && pl->on_crate == i && pl->vy >= 0 && top - pl->y < 16;
+            if (stick || (pl->vy >= 0 && pl->y >= top && prev_y <= top + 42)) {
                 pl->y = top;
                 pl->vy = 0;
                 pl->grounded = 1;
                 oc = i;
                 slope = s;
             }
+        }
+        /* the sides are solid too: never walk or fly through the wood */
+        for (i = 0; i < g->ncrates; i++) {
+            const Crate *c = &g->crate[i];
+            float h = c->size * 0.5f, ca = cosf(c->ang), sa = sinf(c->ang);
+            float reach = h * (fabsf(ca) + fabsf(sa));     /* half width now */
+            int k, inside = 0;
+            if (c->hp <= 0 || i == oc) continue;
+            for (k = 0; k < 9 && !inside; k++) {
+                float dx = pl->x + (k % 3 - 1) * HALF_W - c->x;
+                float dy = pl->y - 8 - (k / 3) * 36 - c->y;
+                inside = fabsf(dx * ca + dy * sa) < h && fabsf(dy * ca - dx * sa) < h;
+            }
+            if (!inside) continue;
+            if (pl->vy >= 0 && oc < 0) {        /* grab the lip and climb on */
+                float s = 0, side = pl->x < c->x ? -1.0f : 1.0f;
+                float edge = c->x + side * (reach - 12);
+                float top = game_crate_top(c, edge, &s);
+                if (top < 1e8f && pl->y >= top && pl->y - top <= 46) {
+                    pl->x = edge; pl->y = top; pl->vy = 0;
+                    pl->grounded = 1; oc = i; slope = s;
+                    continue;
+                }
+            }
+            pl->x = pl->x < c->x ? fminf(pl->x, c->x - reach - HALF_W)
+                                 : fmaxf(pl->x, c->x + reach + HALF_W);
+            pl->vx = 0;
         }
         if (oc >= 0) {                  /* weight turns the crate; we slide */
             Crate *c = &g->crate[oc];
@@ -764,7 +798,7 @@ static void check_punches(Game *g)
         for (j = 0; j < NPLAYERS && !a->has_hit; j++) {
             Player *b = &g->pl[j];
             if (i == j) continue;
-            if (!body_hit(b, fx, fy, 14) && !body_hit(b, (fx + a->x) / 2, (fy + a->y - 70) / 2, 8))
+            if (!body_hit(b, fx, fy, 22) && !body_hit(b, (fx + a->x) / 2, (fy + a->y - 70) / 2, 16))
                 continue;
             a->has_hit = 1;
             impact(g, fx, fy, b->color);
