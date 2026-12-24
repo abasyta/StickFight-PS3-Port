@@ -90,10 +90,11 @@ static float stick(unsigned int v)
 }
 
 /* A port with a controller is a human; the rest are played by the game. */
-static void read_pads(Input in[NPLAYERS])
+static void read_pads(Input in[NPLAYERS], Game *game)
 {
     /* ioPadGetData reports len == 0 when nothing changed, so keep state */
     static Input last[NPLAYERS];
+    static int select_held;
     padInfo info;
     padData data;
     int i;
@@ -105,6 +106,9 @@ static void read_pads(Input in[NPLAYERS])
         } else {
             last[i].human = 1;
             if (ioPadGetData(i, &data) == 0 && data.len > 0) {
+                if (data.BTN_SELECT && !select_held)
+                    game_next_round(game);          /* skip to the next stage */
+                if (i == 0) select_held = data.BTN_SELECT;
                 float m = stick(data.ANA_L_H);
                 float ax = stick(data.ANA_R_H), ay = stick(data.ANA_R_V);
                 if (data.BTN_LEFT)  m = -1;
@@ -151,7 +155,7 @@ int main(void)
     while (running) {
         Surface s;
         sysUtilCheckCallback();
-        read_pads(in);
+        read_pads(in, &game);
         game_update(&game, in, w, h);
         audio_update(game.sfx);
 

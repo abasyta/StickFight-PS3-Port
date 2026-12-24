@@ -105,6 +105,20 @@ int main(int argc, char **argv)
     in[2].ax = 1; in[2].attack = 1; run(40);
     assert(g.pl[3].hp < 60);
 
+    all_human();                                /* catch a ledge, climb back */
+    teleport(0, -545, 330); g.pl[0].grounded = 0; g.pl[0].vy = 3;
+    run(3);
+    assert(g.pl[0].hang);
+    in[0].jump = 1; run(1); in[0].jump = 0; run(60);
+    assert(!g.pl[0].hang && g.pl[0].grounded && g.pl[0].y == 300);
+
+    all_human();                                /* snakes bite in the pit */
+    g.round = STAGE_PIT;
+    game_next_round(&g);
+    assert(g.stage == STAGE_PIT && g.nsnakes == MAX_SNAKES);
+    teleport(0, 0, PIT_FLOOR); run(400);
+    assert(g.pl[0].hp < 100);
+
     all_human();                                /* last one standing wins */
     for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
     run(2);
@@ -119,7 +133,10 @@ int main(int argc, char **argv)
         assert(g.over_t == 0);
         g.drop_timer = 1000000;
         run(45);
-        for (i = 0; i < NPLAYERS; i++) assert(!g.pl[i].dead);
+        for (i = 0; i < NPLAYERS; i++) {
+            if (g.pl[i].dead) printf("spawn death: stage %d p%d x %.0f y %.0f laser %d\n", g.stage, i, g.pl[i].x, g.pl[i].y, g.laser_t);
+            assert(!g.pl[i].dead);
+        }
     }
 
     memset(in, 0, sizeof(in));                  /* four bots, long soak */

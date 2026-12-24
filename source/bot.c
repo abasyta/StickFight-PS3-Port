@@ -11,6 +11,10 @@ void bot_think(Game *g, int me, Input *out)
 
     memset(out, 0, sizeof(*out));
     if (p->ragdoll) return;
+    if (p->hang) {                      /* climb after a short breath */
+        out->jump = !p->prev_jump && game_rand(g, 10) == 0;
+        return;
+    }
 
     if (p->weapon == W_NONE) {
         for (i = 0; i < MAX_DROPS; i++) {
@@ -41,7 +45,12 @@ void bot_think(Game *g, int me, Input *out)
         out->move = dx > 0 ? 0.3f : -0.3f;              /* turn to face */
 
     /* getting between levels: floor (300), side ledges (130), top ledge (-40) */
-    if (p->grounded && dy < -60) {
+    if (g->stage == STAGE_PIT && p->y > 300 && (p->weapon != W_NONE || p->hp < 60)) {
+        out->move = p->x < 0 ? -1.0f : 1.0f;        /* run for the wall and climb */
+        if (fabsf(p->x) > 230) out->jump = !p->prev_jump || p->vy < 0;
+    } else if (g->stage == STAGE_PIT || g->stage == STAGE_ARENA) {
+        if (p->grounded && dy < -60 && game_rand(g, 8) == 0) out->jump = 1;
+    } else if (p->grounded && dy < -60) {
         if (p->y > 200) {                       /* floor -> nearest side ledge */
             float goal = tx < 0 ? -340.0f : 340.0f;
             if (fabsf(goal - p->x) > 70)

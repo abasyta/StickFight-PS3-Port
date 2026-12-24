@@ -11,6 +11,8 @@ Original code, art and stages.
 - Square / R1: punch, or shoot when holding a gun
 - Circle: dash kick
 - Triangle: throw your weapon
+- Falling past a ledge: you grab it; Cross climbs, down lets go
+- Select: skip to the next stage
 - PS button > Quit Game: exit
 
 Up to 4 controllers. Any fighter without one is played by the computer.

@@ -205,15 +205,6 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
             capsule(s, p[limb[i][0]], p[limb[i][1]], 5.0f * cam->zoom, 0x00080C18u);
         disc(s, p[P_HEAD].x, p[P_HEAD].y, 15.0f * cam->zoom, 0x00080C18u);
     }
-    if (pl->punch_t > PUNCH_LEN - 9) {          /* streak behind the fist */
-        int hand = pl->arm ? P_HAND_L : P_HAND_R;
-        for (i = 1; i <= 5; i++)
-            glow(s, cam, w[hand].x - pl->ax * i * 8, w[hand].y - pl->ay * i * 8,
-                 15.0f - i * 2, pl->color, 230 - i * 35);
-        glow(s, cam, w[hand].x, w[hand].y, 18, 0x00FFFFFFu, 150);
-    }
-    if (pl->dash_t > 0)
-        glow(s, cam, w[P_FOOT_R].x, w[P_FOOT_R].y, 24, pl->color, 220);
     for (i = 0; i < 10; i++)
         capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, pl->color);
     disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, pl->color);
@@ -266,9 +257,11 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
         { 30, 18, 28,   66, 40, 36 },   /* crates: warm dusk */
         { 36, 28, 40,   82, 56, 58 },   /* chains: smoky red */
         { 16, 20, 28,   44, 52, 64 },   /* factory: steel */
+        {  8, 18, 16,   26, 46, 34 },   /* pit: swamp */
+        { 26, 14, 34,   70, 34, 62 },   /* arena: violet */
     };
-    static const uint32_t FAR[NSTAGES]  = { 0x00172A4Au, 0x003A2630u, 0x00433040u, 0x00232B38u };
-    static const uint32_t NEAR[NSTAGES] = { 0x00122038u, 0x002A1B24u, 0x0032222Eu, 0x001A212Cu };
+    static const uint32_t FAR[NSTAGES]  = { 0x00172A4Au, 0x003A2630u, 0x00433040u, 0x00232B38u, 0x00183028u, 0x003E2448u };
+    static const uint32_t NEAR[NSTAGES] = { 0x00122038u, 0x002A1B24u, 0x0032222Eu, 0x001A212Cu, 0x0012241Eu, 0x002E1A38u };
     const int *k = SKY[g->stage];
     Camera far = *c;
     int i, j;
@@ -292,9 +285,9 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
         if (g->stage == STAGE_ICE) {                /* peaks */
             for (j = 0; j < 10; j++)
                 world_rect(s, &far, x - j * 17, top + j * 34, 20 + j * 34, 36, FAR[0]);
-        } else if (g->stage == STAGE_CRATES) {      /* dunes */
+        } else if (g->stage == STAGE_CRATES || g->stage == STAGE_PIT) {
             world_disc(s, &far, x, 520 + (i * 83) % 140, 190.0f + (i * 61) % 90, FAR[1]);
-        } else if (g->stage == STAGE_CHAINS) {      /* ruined towers */
+        } else if (g->stage == STAGE_CHAINS || g->stage == STAGE_ARENA) {
             world_rect(s, &far, x, top, 90, 900, FAR[2]);
             for (j = 0; j < 3; j++)
                 world_rect(s, &far, x + j * 34, top - 26, 22, 28, FAR[2]);
@@ -345,6 +338,14 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
             world_rect(s, cam, b->x, b->y, b->w, 9, 0x00E8FBF8u);
             for (j = 18; j < (int)b->w - 8; j += 40)        /* snow drips */
                 world_disc(s, cam, b->x + j, b->y + 9, 4.0f + (j * 7 + i) % 5, 0x00E8FBF8u);
+        } else if (g->stage == STAGE_PIT || g->stage == STAGE_ARENA) {
+            uint32_t stone = g->stage == STAGE_PIT ? 0x00344A3Cu : 0x0043304Eu;
+            uint32_t top = g->stage == STAGE_PIT ? 0x0086B05Au : 0x00E58AC0u;
+            world_rect(s, cam, b->x, b->y, b->w, b->h, stone);
+            world_rect(s, cam, b->x, b->y, b->w, 9, top);
+            for (j = 30; j < (int)b->w - 10; j += 70)       /* pebbles */
+                world_disc(s, cam, b->x + j, b->y + 30 + (j * 13 + i * 7) % 40,
+                           5.0f + j % 7, 0x00141C1Cu);
         } else if (g->stage == STAGE_CRATES) {              /* wooden planks */
             world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00F0D9A0u : 0x00B0813Fu);
             world_rect(s, cam, b->x + 6, b->y + 7, b->w - 12, b->h - 14, 0x00805A2Cu);
@@ -402,6 +403,21 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
         world_line(s, cam, CX(-1, 1), CY(-1, 1), CX(1, -1), CY(1, -1), 4.0f, 0x00B0813Fu);
 #undef CX
 #undef CY
+    }
+
+    for (i = 0; i < g->nsnakes; i++) {
+        const Snake *sn = &g->snake[i];
+        float d = sn->vx >= 0 ? 1.0f : -1.0f, t = g->frame * 0.25f + i * 1.7f;
+        uint32_t skin = i & 1 ? 0x009BD24Au : 0x00C9B23Au;
+        if (sn->hp <= 0) continue;
+        for (j = 6; j >= 0; j--)
+            world_disc(s, cam, sn->x - d * j * 8, PIT_FLOOR - 6 - sinf(t - j * 0.9f) * 4,
+                       7.0f - j * 0.7f, skin);
+        world_disc(s, cam, sn->x + d * 5, PIT_FLOOR - 12, 7.5f, skin);
+        world_disc(s, cam, sn->x + d * 7, PIT_FLOOR - 14, 2.0f, 0x00101410u);
+        if (sn->bite > 24 || ((g->frame / 9 + i) & 3) == 0)     /* tongue */
+            world_line(s, cam, sn->x + d * 11, PIT_FLOOR - 10,
+                       sn->x + d * 21, PIT_FLOOR - 9, 1.2f, 0x00FF4A5Au);
     }
 
     for (i = 0; i < g->nsaws; i++) {

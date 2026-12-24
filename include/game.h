@@ -11,13 +11,15 @@
 #define MAX_CRATES  8
 #define MAX_SAWS    3
 #define SCARF       4
+#define MAX_SNAKES  6
+#define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   16
 
 enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
 enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET };
-enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, NSTAGES };
+enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, STAGE_PIT, STAGE_ARENA, NSTAGES };
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
        SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256 };
@@ -33,6 +35,7 @@ typedef struct {
 /* A loose crate: turns under whoever stands off-centre. x,y = its centre. */
 typedef struct { float x, y, hy, vy, ang, av, size; int hp, flash; } Crate;
 typedef struct { float x, y, r, hx, hy, ax, phase; } Saw;
+typedef struct { float x, vx; int hp, bite; } Snake;
 
 typedef struct {
     float move;            /* -1 .. 1 */
@@ -49,6 +52,8 @@ typedef struct {
     int ragdoll, rag_t, getup_t, coyote;
     int prev_jump, prev_attack, prev_dash, prev_toss;
     int dash_t, dash_cd, on_block, on_crate;
+    int hang, hang_t, hang_cd, hang_block;
+    float hang_x;
     int hp, dead, weapon, ammo, cooldown, score, human;
     float walk;
     uint32_t color;
@@ -66,12 +71,13 @@ typedef struct {
     Block block[MAX_BLOCKS];
     Crate crate[MAX_CRATES];
     Saw saw[MAX_SAWS];
+    Snake snake[MAX_SNAKES];
     Drop drop[MAX_DROPS];
     Bullet bullet[MAX_BULLETS];
     Part part[MAX_PARTS];
     Camera cam;
     uint32_t seed, frame;
-    int nblocks, ncrates, nsaws, stage, drop_timer, over_t, winner, round;
+    int nblocks, ncrates, nsaws, nsnakes, stage, drop_timer, over_t, winner, round;
     int freeze;                     /* hit-stop frames left */
     int round_t;                    /* frames this round has lasted */
     int laser_t; float laser_x;     /* crate stage only */
@@ -80,6 +86,7 @@ typedef struct {
 } Game;
 
 void game_init(Game *g);
+void game_next_round(Game *g);
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h);
 void game_pose(const Player *pl, Vec out[NPOINTS]);
 float game_floor_below(const Game *g, float x, float y);
