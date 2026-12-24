@@ -42,7 +42,14 @@ static void capsule(const Surface *s, Vec a, Vec b, float r, uint32_t c)
     if (y1 > s->h) y1 = s->h;
     for (y = y0; y < y1; y++) {
         uint32_t *row = s->px + (long)y * s->w;
-        for (x = x0; x < x1; x++) {
+        int from = x0, to = x1;
+        if (fabsf(dy) > 1.0f) {
+            float mid = a.x + dx * (y + 0.5f - a.y) / dy;
+            float reach = r * sqrtf(len2) / fabsf(dy) + 2.0f;
+            if (mid - reach > from) from = (int)(mid - reach);
+            if (mid + reach < to) to = (int)(mid + reach) + 1;
+        }
+        for (x = from; x < to; x++) {
             float px = x + 0.5f - a.x, py = y + 0.5f - a.y;
             float t = len2 > 0 ? (px * dx + py * dy) / len2 : 0, ex, ey;
             t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -101,6 +108,8 @@ static const struct { char ch; unsigned char row[7]; } FONT[] = {
     { '1', { 4, 12, 4, 4, 4, 4, 14 } },      { '2', { 14, 17, 1, 2, 4, 8, 31 } },
     { '3', { 30, 1, 1, 14, 1, 1, 30 } },     { '4', { 2, 6, 10, 18, 31, 2, 2 } },
     { '!', { 4, 4, 4, 4, 4, 0, 4 } },
+    { 'F', { 31, 16, 16, 30, 16, 16, 16 } }, { 'G', { 14, 17, 16, 23, 17, 17, 15 } },
+    { 'H', { 17, 17, 17, 31, 17, 17, 17 } },
 };
 
 static void text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
@@ -139,6 +148,47 @@ static void world_disc(const Surface *s, const Camera *c,
 {
     Vec v = to_screen(s, c, x, y);
     disc(s, v.x, v.y, r * c->zoom, col);
+}
+
+/* Filled convex quad, one span per row: far cheaper than thick lines. */
+static void fill_quad(const Surface *s, const Vec v[4], uint32_t c)
+{
+    float top = v[0].y, bot = v[0].y;
+    int i, y, y1;
+    for (i = 1; i < 4; i++) {
+        top = fminf(top, v[i].y);
+        bot = fmaxf(bot, v[i].y);
+    }
+    y = (int)(top + 0.5f); y1 = (int)(bot + 0.5f);
+    if (y < 0) y = 0;
+    if (y1 > s->h) y1 = s->h;
+    for (; y < y1; y++) {
+        float fy = y + 0.5f, x0 = 1e9f, x1 = -1e9f;
+        for (i = 0; i < 4; i++) {
+            Vec a = v[i], b = v[(i + 1) & 3];
+            float x;
+            if ((fy < a.y) == (fy < b.y)) continue;
+            x = a.x + (b.x - a.x) * (fy - a.y) / (b.y - a.y);
+            x0 = fminf(x0, x);
+            x1 = fmaxf(x1, x);
+        }
+        if (x1 > x0)
+            fill_rect(s, (int)(x0 + 0.5f), y, (int)(x1 + 0.5f), y + 1, c);
+    }
+}
+
+/* A rotated box: centre, rotation (cos, sin) and half sizes. */
+static void world_square(const Surface *s, const Camera *c, float x, float y,
+                         float ca, float sa, float hw, float hh, uint32_t col)
+{
+    static const float K[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
+    Vec v[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        float u = K[i][0] * hw, w = K[i][1] * hh;
+        v[i] = to_screen(s, c, x + u * ca - w * sa, y + u * sa + w * ca);
+    }
+    fill_quad(s, v, col);
 }
 
 static void glow(const Surface *s, const Camera *c, float x, float y,
@@ -388,21 +438,15 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
 
     for (i = 0; i < g->ncrates; i++) {
         const Crate *cr = &g->crate[i];
-        float h = cr->size / 2, ca = cosf(cr->ang), sa = sinf(cr->ang), u;
-        uint32_t wood = cr->flash ? 0x00F0D9A0u : 0x00805A2Cu;
+        float h = cr->size / 2, ca = cosf(cr->ang), sa = sinf(cr->ang);
+        float cx = cr->x, cy = cr->y;
         if (cr->hp <= 0) continue;
-        for (u = -h + 6; u <= h - 6; u += 7)                /* filled, rotated */
-            world_line(s, cam, cr->x + (-h + 6) * ca - u * sa, cr->y + (-h + 6) * sa + u * ca,
-                       cr->x + (h - 6) * ca - u * sa, cr->y + (h - 6) * sa + u * ca, 6.0f, wood);
-#define CX(a, b) (cr->x + ((a) * ca - (b) * sa) * (h - 4))
-#define CY(a, b) (cr->y + ((a) * sa + (b) * ca) * (h - 4))
-        world_line(s, cam, CX(-1, -1), CY(-1, -1), CX(1, -1), CY(1, -1), 4.0f, 0x00C4914Au);
-        world_line(s, cam, CX(1, -1), CY(1, -1), CX(1, 1), CY(1, 1), 4.0f, 0x00B0813Fu);
-        world_line(s, cam, CX(1, 1), CY(1, 1), CX(-1, 1), CY(-1, 1), 4.0f, 0x009A6E34u);
-        world_line(s, cam, CX(-1, 1), CY(-1, 1), CX(-1, -1), CY(-1, -1), 4.0f, 0x00B0813Fu);
-        world_line(s, cam, CX(-1, 1), CY(-1, 1), CX(1, -1), CY(1, -1), 4.0f, 0x00B0813Fu);
-#undef CX
-#undef CY
+        world_square(s, cam, cx, cy, ca, sa, h, h, 0x00B0813Fu);
+        world_square(s, cam, cx, cy, ca, sa, h - 9, h - 9,
+                     cr->flash ? 0x00F0D9A0u : 0x00805A2Cu);
+        /* the diagonal brace is a thin box turned 45 degrees */
+        world_square(s, cam, cx, cy, (ca + sa) * 0.7071f, (sa - ca) * 0.7071f,
+                     (h - 9) * 1.36f, 4.0f, 0x00B0813Fu);
     }
 
     for (i = 0; i < g->nsnakes; i++) {
@@ -540,6 +584,14 @@ void render_game(const Surface *s, const Game *g)
         for (j = 0; j < g->pl[i].score && j < 10; j++)
             fill_rect(s, x - 50 + j * 10, s->h / 18 + 9 * px,
                       x - 50 + j * 10 + 7, s->h / 18 + 9 * px + 7, g->pl[i].color);
+    }
+    if (g->count > 0 || (g->round_t < 30 && g->over_t == 0)) {
+        char num[2] = { (char)('0' + (g->count + COUNT_STEP - 1) / COUNT_STEP), 0 };
+        int left = g->count % COUNT_STEP;               /* numbers pop in */
+        int px = s->h / 40 + (left > COUNT_STEP - 8 ? (left - COUNT_STEP + 8) / 2 : 0);
+        const char *word = g->count > 0 ? num : "FIGHT!";
+        text(s, s->w / 2 + px / 2, s->h / 4 + px / 2, px, word, 0x00080C18u);
+        text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
     }
     if (g->over_t > 0 && g->winner >= 0) {
         char msg[9] = "P1 WINS!";

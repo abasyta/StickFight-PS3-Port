@@ -22,8 +22,10 @@ int main(void)
         g.round = 1;                            /* next round: crate stage */
         for (i = 1; i < NPLAYERS; i++) g.pl[i].dead = 1;
         g.over_t = 1000;
+        g.count = 0;
         game_update(&g, in, 1280, 720);
         g.drop_timer = 1000000;
+        g.count = 0;
         c = &g.crate[3];
         c->ang = ANG[a];
         p = &g.pl[0];
@@ -52,8 +54,10 @@ int main(void)
         g.round = 1;
         for (i = 1; i < NPLAYERS; i++) g.pl[i].dead = 1;
         g.over_t = 1000;
+        g.count = 0;
         game_update(&g, in, 1280, 720);
         g.drop_timer = 1000000;
+        g.count = 0;
         c = &g.crate[3];
         c->ang = ANG[a];
         c->av = k * 0.05f;

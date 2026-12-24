@@ -8,6 +8,7 @@
 #define MAX_FALL    22.0f
 #define HARD_FALL   20.0f   /* landing faster than this knocks you down */
 #define HALF_W      16.0f
+#define AIR_RECOVER 18      /* frames of tumbling before you can act again */
 #define BODY_H      100.0f
 
 static const struct { int a, b; float len; } BONES[] = {
@@ -186,6 +187,7 @@ static void new_round(Game *g)
     g->laser_t = 0;
     g->over_t = 0;
     g->round_t = 0;
+    g->count = 3 * COUNT_STEP;
     g->winner = -1;
     g->round++;
 }
@@ -587,6 +589,17 @@ static void update_ragdoll(Game *g, Player *pl)
     if (pl->dead)
         return;
     under = game_floor_below(g, pl->x, pl->y - 2);
+    if (pl->rag_t > AIR_RECOVER && under - pl->y > 70) {
+        /* still in the air: take control back and keep the momentum */
+        pl->y += 46;
+        pl->grounded = 0;
+        pl->air_punched = 0;
+        pl->ragdoll = 0;
+        pl->vx = clampf(pl->p[P_HIP].x - pl->old[P_HIP].x, -12, 12);
+        pl->vy = clampf(pl->p[P_HIP].y - pl->old[P_HIP].y, -12, 12);
+        pl->getup_t = 12;
+        return;
+    }
     if (pl->rag_t > 34 && under - pl->y < 30 && (speed < 2.5f || pl->rag_t > 100)) {
         pl->y = under;
         pl->grounded = 1;
@@ -618,6 +631,8 @@ static void try_grab(Game *g, Player *pl)
         const Block *b = &g->block[i];
         if (b->hp <= 0 || pl->y < b->y + 26 || pl->y > b->y + 150)
             continue;
+        if (b->y < 250 && g->stage != STAGE_PIT)
+            continue;                           /* upper ledges never catch you */
         for (side = -1; side <= 1; side += 2) {     /* -1: its left edge */
             float ex = side < 0 ? b->x : b->x + b->w;
             float out = (pl->x - ex) * side;        /* how far off the edge */
@@ -648,7 +663,8 @@ static void update_hang(Game *g, Player *pl, const Input *in)
     pl->hang_x += b->dx;
     pl->x += b->dx;
     pl->y = b->y + 84;
-    if (in->jump && !pl->prev_jump) {               /* haul up and hop */
+    if ((in->jump && (!pl->prev_jump || pl->hang_t < 172)) ||
+        pl->hang_t < 160) {                         /* haul up and hop */
         pl->hang = 0;
         pl->x = pl->hang_x + pl->dir * (HALF_W + 6);
         pl->y = b->y;
@@ -923,7 +939,7 @@ static void check_punches(Game *g)
                 g->freeze = 5;
                 if (g->shake < 9) g->shake = 9;
             }
-            damage(g, j, a->dash_t ? 24 : 16, a->ax * 16.0f + a->vx * 0.5f, a->ay * 14.0f - 6.0f);
+            damage(g, j, a->dash_t ? 19 : 13, a->ax * 16.0f + a->vx * 0.5f, a->ay * 14.0f - 6.0f);
         }
         for (k = 0; k < g->nsnakes && !a->has_hit; k++) {   /* stomp snakes */
             Snake *sn = &g->snake[k];
@@ -973,7 +989,7 @@ static void explode(Game *g, float x, float y, int owner)
         float dx = p->p[P_CHEST].x - x, dy = p->p[P_CHEST].y - y;
         float d = sqrtf(dx * dx + dy * dy) + 0.01f, f = 1.0f - d / 170.0f;
         if (f <= 0) continue;
-        damage(g, i, (int)(f * (i == owner ? 50 : 110)) + 5,
+        damage(g, i, (int)(f * (i == owner ? 40 : 90)) + 5,
                dx / d * 26 * f, dy / d * 22 * f - 8);
     }
     for (k = 0; k < g->nsnakes; k++)
@@ -1017,7 +1033,7 @@ static void fire(Game *g, int who)
             b->vx = pl->ax * speed - pl->ay * spread;
             b->vy = pl->ay * speed + pl->ax * spread;
             b->life = shots > 1 ? 16 : 70;
-            b->dmg = shots > 1 ? 17 : 34;
+            b->dmg = shots > 1 ? 13 : 27;
             b->rocket = rocket;
             b->owner = who;
             break;
@@ -1156,7 +1172,7 @@ static void update_drops(Game *g)
                     continue;
                 impact(g, d->x, d->y, g->pl[j].color);
                 g->freeze = 4;
-                damage(g, j, 20, d->vx * 0.8f, -7);
+                damage(g, j, 15, d->vx * 0.8f, -7);
                 d->vx *= -0.3f;
                 d->hot = 0;
                 break;
@@ -1249,7 +1265,7 @@ static void update_snakes(Game *g)
         if (prey >= 0 && best < 30 && s->bite == 0) {
             Player *p = &g->pl[prey];
             s->bite = 34;
-            p->hp -= 8;
+            p->hp -= 6;
             emit(g, FX_DOT, p->p[P_HIP].x, p->p[P_HIP].y, p->color, 8, 4.0f, 4.0f, 24);
             g->sfx |= SFX_PUNCH;
             if (p->hp <= 0) damage(g, prey, 1, 0, -6);
@@ -1346,6 +1362,17 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     int i, j, alive = 0, last = -1;
     g->frame++;
     g->sfx = 0;
+    if (g->count > 0) {             /* 3, 2, 1: nobody moves yet */
+        if (g->count % COUNT_STEP == 0) g->sfx |= SFX_BEEP;
+        g->count--;
+        for (i = 0; i < NPLAYERS; i++) {
+            g->pl[i].human = in[i].human;
+            g->pl[i].prev_jump = in[i].jump;
+            g->pl[i].prev_attack = in[i].attack;
+        }
+        update_camera(g, screen_w, screen_h);
+        return;
+    }
     g->round_t++;
 
     /* hit-stop: a few still frames make a blow feel heavy */

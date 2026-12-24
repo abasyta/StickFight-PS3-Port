@@ -55,6 +55,7 @@ static void all_human(void)
     memset(in, 0, sizeof(in));
     for (i = 0; i < NPLAYERS; i++) in[i].human = 1;
     game_init(&g);
+    g.count = 0;
     g.drop_timer = 1000000;
 }
 
@@ -76,7 +77,7 @@ int main(int argc, char **argv)
     assert(g.pl[2].weapon == W_PISTOL);
     run(20);
     in[2].ax = 1; in[2].attack = 1; run(1); in[2].attack = 0; run(20);
-    assert(g.pl[3].hp == 66 && g.pl[2].ammo == 6);
+    assert(g.pl[3].hp == 73 && g.pl[2].ammo == 6);
 
     all_human();                                /* a hit disarms */
     teleport(2, -30, 300); teleport(3, 30, 300);
@@ -112,9 +113,19 @@ int main(int argc, char **argv)
     in[0].jump = 1; run(1); in[0].jump = 0; run(60);
     assert(!g.pl[0].hang && g.pl[0].grounded && g.pl[0].y == 300);
 
+    all_human();                                /* hit in mid air: control returns */
+    teleport(2, -30, 120); teleport(3, 30, 120);
+    g.pl[2].grounded = g.pl[3].grounded = 0;
+    g.pl[2].vy = g.pl[3].vy = -6;
+    in[2].ax = 1; in[2].attack = 1; run(6); in[2].attack = 0;
+    assert(g.pl[3].ragdoll);
+    run(30);
+    assert(!g.pl[3].ragdoll);
+
     all_human();                                /* snakes bite in the pit */
     g.round = STAGE_PIT;
     game_next_round(&g);
+    g.count = 0;
     assert(g.stage == STAGE_PIT && g.nsnakes == MAX_SNAKES);
     teleport(0, 0, PIT_FLOOR); run(400);
     assert(g.pl[0].hp < 100);
@@ -132,6 +143,7 @@ int main(int argc, char **argv)
         run(200);
         assert(g.over_t == 0);
         g.drop_timer = 1000000;
+        g.count = 0;
         run(45);
         for (i = 0; i < NPLAYERS; i++) {
             if (g.pl[i].dead) printf("spawn death: stage %d p%d x %.0f y %.0f laser %d\n", g.stage, i, g.pl[i].x, g.pl[i].y, g.laser_t);

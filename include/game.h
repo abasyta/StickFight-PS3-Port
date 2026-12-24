@@ -22,7 +22,7 @@ enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET };
 enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, STAGE_PIT, STAGE_ARENA, NSTAGES };
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
-       SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256 };
+       SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512 };
 
 typedef struct { float x, y; } Vec;
 /* hp <= 0: the block is gone. flash: frames to draw it bright after damage. */
@@ -80,6 +80,7 @@ typedef struct {
     int nblocks, ncrates, nsaws, nsnakes, stage, drop_timer, over_t, winner, round;
     int freeze;                     /* hit-stop frames left */
     int round_t;                    /* frames this round has lasted */
+    int count;                      /* frames left in the 3-2-1 countdown */
     int laser_t; float laser_x;     /* crate stage only */
     float shake;
     unsigned int sfx;               /* sounds to start this frame */
@@ -96,6 +97,7 @@ void bot_think(Game *g, int me, Input *out);
 
 /* laser_t counts down: above LASER_FIRE it is only aiming, then it burns */
 #define SUDDEN_DEATH 1500          /* then lasers come on every stage */
+#define COUNT_STEP 32
 #define LASER_WARN 90
 #define LASER_FIRE 20
 

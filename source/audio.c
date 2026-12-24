@@ -83,6 +83,7 @@ void audio_update(unsigned int m)
     if (m & SFX_PICKUP)  play(pickup_bin, pickup_bin_size, 0.4f);
     if (m & SFX_WIN)     play(win_bin, win_bin_size, 0.5f);
     if (m & SFX_ZAP)     play(zap_bin, zap_bin_size, 0.6f);
+    if (m & SFX_BEEP)    play(jump_bin, jump_bin_size, 0.8f);
 
     reading = *(volatile u64 *)(u64)cfg.readIndex;
     ring = (float *)(u64)cfg.audioDataStart;
