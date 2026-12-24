@@ -24,6 +24,11 @@ jobs:
       - name: Build PKG
         run: docker run --rm -v "$PWD:/src" -w /src hldtux/ps3dev make pkg VERBOSE=1
 
+      - name: Build alternative PKG with the 2020 runtime (for PS3HEN)
+        id: hen
+        continue-on-error: true
+        run: docker run --rm -v "$PWD:/src" hldtux/ps3dev sh /src/tools/build_hen.sh
+
       - name: Upload PKG
         uses: actions/upload-artifact@v4
         with:
@@ -35,6 +40,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp stickarena.gnpdrm.pkg "StickArena-build${{ github.run_number }}-CFW.pkg"
-          gh release create "build-${{ github.run_number }}" StickArena-build*-CFW.pkg \
-            --title "Build ${{ github.run_number }}" --notes "Install on CFW: copy to USB, Install Package Files."
+          n=${{ github.run_number }}
+          cp stickarena.gnpdrm.pkg "StickArena-build$n.pkg"
+          if [ -f hen-compat.pkg ]; then cp hen-compat.pkg "StickArena-build$n-HEN-alt.pkg"; fi
+          gh release create "build-$n" StickArena-build*.pkg \
+            --title "Build $n" \
+            --notes "HEN or CFW: enable HEN first, then Install Package Files. If it shows a black screen on HEN, try the HEN-alt file."
