@@ -31,16 +31,20 @@ static gcmContextData *init_video(u32 *buf_off, u32 **buf, int *w, int *h)
     videoResolution res;
     videoConfiguration cfg;
     void *host = memalign(1024 * 1024, HOST_SIZE);
-    int i;
+    int i, mode;
 
     if (!host) return NULL;
     rsxInit(&ctx, CB_SIZE, HOST_SIZE, host);
     if (!ctx) return NULL;
     if (videoGetState(0, 0, &state) != 0 || state.state != 0) return NULL;
-    if (videoGetResolution(state.displayMode.resolution, &res) != 0) return NULL;
+    mode = state.displayMode.resolution;
+    if (videoGetResolutionAvailability(0, VIDEO_RESOLUTION_720,
+                                       VIDEO_ASPECT_AUTO, 0) > 0)
+        mode = VIDEO_RESOLUTION_720;     /* fewer pixels for the CPU to draw */
+    if (videoGetResolution(mode, &res) != 0) return NULL;
 
     memset(&cfg, 0, sizeof(cfg));
-    cfg.resolution = state.displayMode.resolution;
+    cfg.resolution = mode;
     cfg.format = VIDEO_BUFFER_FORMAT_XRGB;
     cfg.pitch = res.width * sizeof(u32);
     cfg.aspect = state.displayMode.aspect;
@@ -84,6 +88,7 @@ static float stick(unsigned int v)
     return f < -1 ? -1 : f > 1 ? 1 : f;
 }
 
+/* A port with a controller is a human; the rest are played by the game. */
 static void read_pads(Input in[NPLAYERS])
 {
     /* ioPadGetData reports len == 0 when nothing changed, so keep state */
@@ -96,13 +101,16 @@ static void read_pads(Input in[NPLAYERS])
     for (i = 0; i < NPLAYERS; i++) {
         if (!info.status[i]) {
             memset(&last[i], 0, sizeof(last[i]));
-        } else if (ioPadGetData(i, &data) == 0 && data.len > 0) {
-            float m = stick(data.ANA_L_H);
-            if (data.BTN_LEFT)  m = -1;
-            if (data.BTN_RIGHT) m = 1;
-            last[i].move = m;
-            last[i].jump = data.BTN_CROSS;
-            last[i].punch = data.BTN_SQUARE;
+        } else {
+            last[i].human = 1;
+            if (ioPadGetData(i, &data) == 0 && data.len > 0) {
+                float m = stick(data.ANA_L_H);
+                if (data.BTN_LEFT)  m = -1;
+                if (data.BTN_RIGHT) m = 1;
+                last[i].move = m;
+                last[i].jump = data.BTN_CROSS;
+                last[i].attack = data.BTN_SQUARE || data.BTN_R1;
+            }
         }
         in[i] = last[i];
     }
@@ -113,7 +121,7 @@ int main(void)
     gcmContextData *ctx;
     u32 off[2], *buf[2];
     int w, h, cur = 0;
-    Game game;
+    static Game game;
     Input in[NPLAYERS];
 
     ctx = init_video(off, buf, &w, &h);

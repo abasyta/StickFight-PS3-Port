@@ -1,15 +1,17 @@
 # STICK ARENA: PS3 EDITION
 
-2D stickman arena fighter for PS3 (CFW), written in C with PSL1GHT.
+4-fighter stickman arena brawler for PS3 (CFW), written in C with PSL1GHT.
 Original code, art and stages.
 
 ## Controls
 - Left stick / D-pad: move
 - Cross: jump
-- Square: punch
+- Square / R1: punch, or shoot when holding a gun
 - PS button > Quit Game: exit
 
-Controller 2 drives the blue fighter; without it the blue fighter stands still.
+Up to 4 controllers. Any fighter without one is played by the computer.
+Guns drop from the sky; getting hit knocks yours out of your hand.
+Last one standing wins the round.
 
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).
