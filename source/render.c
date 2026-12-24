@@ -52,6 +52,46 @@ static void capsule(const Surface *s, Vec a, Vec b, float r, uint32_t c)
     }
 }
 
+/* Blend towards c (add = 0) or add light (add = 1); a is 0..256. */
+static void soft_disc(const Surface *s, float cx, float cy, float rad,
+                      uint32_t c, int a, int add)
+{
+    int x, y, y0 = (int)(cy - rad), y1 = (int)(cy + rad) + 1;
+    uint32_t crb = c & 0x00FF00FFu, cg = c & 0x0000FF00u;
+    if (a <= 0 || rad <= 0.5f) return;
+    if (a > 256) a = 256;
+    if (add) {                          /* pre-scale the light */
+        crb = ((crb * a) >> 8) & 0x00FF00FFu;
+        cg = ((cg * a) >> 8) & 0x0000FF00u;
+    }
+    if (y0 < 0) y0 = 0;
+    if (y1 > s->h) y1 = s->h;
+    for (y = y0; y < y1; y++) {
+        float dy = y + 0.5f - cy, q = rad * rad - dy * dy, half;
+        int x0, x1;
+        uint32_t *row = s->px + (long)y * s->w;
+        if (q <= 0) continue;
+        half = sqrtf(q);
+        x0 = (int)(cx - half + 0.5f); x1 = (int)(cx + half + 0.5f);
+        if (x0 < 0) x0 = 0;
+        if (x1 > s->w) x1 = s->w;
+        for (x = x0; x < x1; x++) {
+            uint32_t d = row[x], rb, gg;
+            if (add) {
+                rb = (d & 0x00FF00FFu) + crb;
+                gg = (d & 0x0000FF00u) + cg;
+                if (rb & 0x01000000u) rb |= 0x00FF0000u;
+                if (rb & 0x00000100u) rb |= 0x000000FFu;
+                if (gg & 0x00010000u) gg = 0x0000FF00u;
+            } else {
+                rb = ((d & 0x00FF00FFu) * (256 - a) + crb * a) >> 8;
+                gg = ((d & 0x0000FF00u) * (256 - a) + cg * a) >> 8;
+            }
+            row[x] = (rb & 0x00FF00FFu) | (gg & 0x0000FF00u);
+        }
+    }
+}
+
 /* 5x7 pixel letters, only the ones the game prints. */
 static const struct { char ch; unsigned char row[7]; } FONT[] = {
     { 'B', { 30, 17, 17, 30, 17, 17, 30 } }, { 'I', { 14, 4, 4, 4, 4, 4, 14 } },
@@ -101,6 +141,14 @@ static void world_disc(const Surface *s, const Camera *c,
     disc(s, v.x, v.y, r * c->zoom, col);
 }
 
+static void glow(const Surface *s, const Camera *c, float x, float y,
+                 float r, uint32_t col, int a)
+{
+    Vec v = to_screen(s, c, x, y);
+    soft_disc(s, v.x, v.y, r * c->zoom, col, a / 2, 1);
+    soft_disc(s, v.x, v.y, r * c->zoom * 0.55f, col, a / 2, 1);
+}
+
 static void world_line(const Surface *s, const Camera *c, float x0, float y0,
                        float x1, float y1, float r, uint32_t col)
 {
@@ -114,6 +162,14 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
     float len = type == W_SHOTGUN ? 34 : 19;
     float nx = -ay, ny = ax;                        /* "below" the barrel */
     if (ax < 0) { nx = -nx; ny = -ny; }
+    if (type == W_ROCKET) {
+        world_line(s, c, x - ax * 18 - nx * 4, y - ay * 18 - ny * 4,
+                   x + ax * 30 - nx * 4, y + ay * 30 - ny * 4, 7.0f, 0x00708A58u);
+        world_line(s, c, x + ax * 30 - nx * 4, y + ay * 30 - ny * 4,
+                   x + ax * 37 - nx * 4, y + ay * 37 - ny * 4, 5.0f, 0x00FF6A3Du);
+        world_line(s, c, x, y, x + nx * 9, y + ny * 9, 3.0f, 0x00E9EEF5u);
+        return;
+    }
     world_line(s, c, x - ax * 3 - nx * 3, y - ay * 3 - ny * 3,
                x + ax * len - nx * 3, y + ay * len - ny * 3,
                type == W_SHOTGUN ? 4.5f : 3.5f, 0x00E9EEF5u);
@@ -140,12 +196,43 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
 
     for (i = 0; i < NPOINTS; i++)
         p[i] = to_screen(s, cam, w[i].x, w[i].y - 3);   /* lift by limb radius */
+    {   /* dark backing makes the fighters stand out, then the scarf */
+        uint32_t dark = (pl->color >> 1) & 0x007F7F7Fu;
+        for (i = 0; i < SCARF - 1; i++)
+            world_line(s, cam, pl->scarf[i].x, pl->scarf[i].y,
+                       pl->scarf[i + 1].x, pl->scarf[i + 1].y, 3.6f - i * 0.7f, dark);
+        for (i = 0; i < 10; i++)
+            capsule(s, p[limb[i][0]], p[limb[i][1]], 5.0f * cam->zoom, 0x00080C18u);
+        disc(s, p[P_HEAD].x, p[P_HEAD].y, 15.0f * cam->zoom, 0x00080C18u);
+    }
+    if (pl->punch_t > PUNCH_LEN - 9) {          /* streak behind the fist */
+        int hand = pl->arm ? P_HAND_L : P_HAND_R;
+        for (i = 1; i <= 5; i++)
+            glow(s, cam, w[hand].x - pl->ax * i * 8, w[hand].y - pl->ay * i * 8,
+                 15.0f - i * 2, pl->color, 230 - i * 35);
+        glow(s, cam, w[hand].x, w[hand].y, 18, 0x00FFFFFFu, 150);
+    }
+    if (pl->dash_t > 0)
+        glow(s, cam, w[P_FOOT_R].x, w[P_FOOT_R].y, 24, pl->color, 220);
     for (i = 0; i < 10; i++)
         capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, pl->color);
     disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, pl->color);
 
     disc(s, p[P_HAND_L].x, p[P_HAND_L].y, 4.5f * cam->zoom, pl->color);
     disc(s, p[P_HAND_R].x, p[P_HAND_R].y, 4.5f * cam->zoom, pl->color);
+
+    {   /* eyes follow the aim; crosses when knocked out */
+        float ex = w[P_HEAD].x + pl->ax * 4, ey = w[P_HEAD].y - 5 + pl->ay * 3;
+        for (i = -1; i <= 1; i += 2) {
+            float x = ex + i * 4.0f;
+            if (pl->dead) {
+                world_line(s, cam, x - 2.5f, ey - 2.5f, x + 2.5f, ey + 2.5f, 1.0f, 0x00080C18u);
+                world_line(s, cam, x - 2.5f, ey + 2.5f, x + 2.5f, ey - 2.5f, 1.0f, 0x00080C18u);
+            } else {
+                world_disc(s, cam, x, ey, pl->ragdoll ? 2.8f : 2.2f, 0x00080C18u);
+            }
+        }
+    }
 
     if (pl->dead) return;
     if (pl->weapon != W_NONE)
@@ -172,6 +259,166 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
     }
 }
 
+static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
+{
+    static const int SKY[NSTAGES][6] = {
+        {  8, 14, 36,   24, 44, 80 },   /* ice: deep blue */
+        { 30, 18, 28,   66, 40, 36 },   /* crates: warm dusk */
+        { 36, 28, 40,   82, 56, 58 },   /* chains: smoky red */
+        { 16, 20, 28,   44, 52, 64 },   /* factory: steel */
+    };
+    static const uint32_t FAR[NSTAGES]  = { 0x00172A4Au, 0x003A2630u, 0x00433040u, 0x00232B38u };
+    static const uint32_t NEAR[NSTAGES] = { 0x00122038u, 0x002A1B24u, 0x0032222Eu, 0x001A212Cu };
+    const int *k = SKY[g->stage];
+    Camera far = *c;
+    int i, j;
+
+    for (i = 0; i < 24; i++) {
+        uint32_t col = ((uint32_t)(k[0] + (k[3] - k[0]) * i / 23) << 16) |
+                       ((uint32_t)(k[1] + (k[4] - k[1]) * i / 23) << 8) |
+                        (uint32_t)(k[2] + (k[5] - k[2]) * i / 23);
+        fill_rect(s, 0, s->h * i / 24, s->w, s->h * (i + 1) / 24, col);
+    }
+    /* moon or furnace glow */
+    soft_disc(s, s->w * 0.78f, s->h * 0.22f, s->h * 0.22f,
+              g->stage == STAGE_ICE ? 0x007FB4FFu : 0x00FF9A5Au, 30, 1);
+    soft_disc(s, s->w * 0.78f, s->h * 0.22f, s->h * 0.07f,
+              g->stage == STAGE_ICE ? 0x00CFE4FFu : 0x00FFC08Au, 120, 0);
+
+    far.x *= 0.2f; far.y *= 0.2f;
+    far.zoom = (c->zoom + s->h / 720.0f) * 0.5f;
+    for (i = 0; i < 8; i++) {                       /* distant shapes */
+        float x = -900.0f + i * 260, top = 40.0f + (i * 83) % 170;
+        if (g->stage == STAGE_ICE) {                /* peaks */
+            for (j = 0; j < 10; j++)
+                world_rect(s, &far, x - j * 17, top + j * 34, 20 + j * 34, 36, FAR[0]);
+        } else if (g->stage == STAGE_CRATES) {      /* dunes */
+            world_disc(s, &far, x, 520 + (i * 83) % 140, 190.0f + (i * 61) % 90, FAR[1]);
+        } else if (g->stage == STAGE_CHAINS) {      /* ruined towers */
+            world_rect(s, &far, x, top, 90, 900, FAR[2]);
+            for (j = 0; j < 3; j++)
+                world_rect(s, &far, x + j * 34, top - 26, 22, 28, FAR[2]);
+        } else {                                    /* chimneys */
+            world_rect(s, &far, x, top, 56, 900, FAR[3]);
+            for (j = 0; j < 4; j++)
+                soft_disc(s, to_screen(s, &far, x + 28 + j * 22 + sinf(g->frame * 0.02f + i) * 8, top - 30 - j * 40).x,
+                          to_screen(s, &far, x, top - 30 - j * 40).y,
+                          (22 + j * 9) * far.zoom, 0x008A93A6u, 46 - j * 9, 0);
+        }
+    }
+    far = *c;
+    far.x *= 0.45f; far.y *= 0.45f;
+    far.zoom = (c->zoom + s->h / 720.0f) * 0.5f;
+    for (i = 0; i < 7; i++)                         /* nearer ground */
+        world_disc(s, &far, -780.0f + i * 270, 640.0f + (i * 47) % 90,
+                   210.0f + (i * 37) % 80, NEAR[g->stage]);
+
+    for (i = 0; i < 90; i++) {                      /* snow, embers, dust */
+        int fall = g->stage == STAGE_ICE ? (int)(g->frame * (1 + i % 3) / 2)
+                                         : -(int)(g->frame * (1 + i % 3) / 3);
+        int x = (int)((i * 397u + g->frame / (2 + i % 3) +
+                       (int)(sinf(g->frame * 0.03f + i) * 6) + 4096u) % (uint32_t)s->w);
+        int y = (((i * 211 + fall) % s->h) + s->h) % s->h;
+        int sz = 2 + i % 3;
+        fill_rect(s, x, y, x + sz, y + sz,
+                  g->stage == STAGE_ICE ? 0x00C9D8F5u :
+                  g->stage == STAGE_FACTORY ? 0x00707C94u : 0x00E08A50u);
+    }
+}
+
+static void draw_chain(const Surface *s, const Camera *c, float x, float y)
+{
+    int i;
+    for (i = 1; i < 30; i++)
+        world_disc(s, c, x, y - i * 22.0f, i & 1 ? 6.0f : 4.0f, 0x00120E1Au);
+}
+
+static void draw_world(const Surface *s, const Game *g, const Camera *cam)
+{
+    int i, j;
+    for (i = 0; i < g->nblocks; i++) {
+        const Block *b = &g->block[i];
+        if (b->hp <= 0) continue;
+        if (g->stage == STAGE_ICE) {
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00BDF2F0u : 0x002C6C80u);
+            world_rect(s, cam, b->x, b->y + b->h * 0.55f, b->w, b->h * 0.45f, 0x00235668u);
+            world_rect(s, cam, b->x, b->y, b->w, 9, 0x00E8FBF8u);
+            for (j = 18; j < (int)b->w - 8; j += 40)        /* snow drips */
+                world_disc(s, cam, b->x + j, b->y + 9, 4.0f + (j * 7 + i) % 5, 0x00E8FBF8u);
+        } else if (g->stage == STAGE_CRATES) {              /* wooden planks */
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00F0D9A0u : 0x00B0813Fu);
+            world_rect(s, cam, b->x + 6, b->y + 7, b->w - 12, b->h - 14, 0x00805A2Cu);
+            for (j = 16; j < (int)b->w; j += 56)
+                world_disc(s, cam, b->x + j, b->y + b->h / 2, 3.5f, 0x003A2812u);
+        } else if (g->stage == STAGE_CHAINS) {
+            if (b->oneway) {
+                draw_chain(s, cam, b->x + 14, b->y);
+                draw_chain(s, cam, b->x + b->w - 14, b->y);
+            }
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00F0E0E8u : 0x00171226u);
+            world_rect(s, cam, b->x, b->y, b->w, 8, 0x00C8324Eu);
+            for (j = 8; j < (int)b->w - 4; j += 18)
+                world_disc(s, cam, b->x + j, b->y + 3, 5.0f + (j * 5 + i) % 6, 0x00C8324Eu);
+            for (j = 16; j < (int)b->w - 8; j += 28)        /* spikes underneath */
+                world_line(s, cam, b->x + j, b->y + b->h, b->x + j, b->y + b->h + 10, 3.0f, 0x00171226u);
+        } else {
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00E0F0FFu : 0x000E1430u);
+            if (b->belt != 0) {                             /* moving treads */
+                float off = fmodf(g->frame * b->belt + 4000.0f, 36.0f);
+                for (j = 0; j < (int)(b->w / 36); j++)
+                    world_rect(s, cam, b->x + j * 36 + off, b->y, 18, 7, 0x007D8AA8u);
+                for (j = 24; j < (int)b->w; j += 90) {
+                    world_disc(s, cam, b->x + j, b->y + 26, 12, 0x003A4666u);
+                    world_disc(s, cam, b->x + j + cosf(g->frame * b->belt * 0.08f) * 7,
+                               b->y + 26 + sinf(g->frame * b->belt * 0.08f) * 7, 3, 0x009FD0FFu);
+                }
+            } else {                                        /* lift with a light */
+                world_rect(s, cam, b->x + 24, b->y + b->h / 2 - 3, b->w - 48, 6, 0x00BFEAFFu);
+                glow(s, cam, b->x + b->w / 2, b->y + b->h / 2, 44, 0x003FA8FFu, 150);
+            }
+        }
+        if (b->hp <= 40) {                                  /* about to break */
+            world_line(s, cam, b->x + b->w * 0.3f, b->y, b->x + b->w * 0.5f,
+                       b->y + b->h * 0.6f, 1.5f, 0x000B1228u);
+            world_line(s, cam, b->x + b->w * 0.5f, b->y + b->h * 0.6f,
+                       b->x + b->w * 0.72f, b->y + b->h, 1.5f, 0x000B1228u);
+        }
+    }
+
+    for (i = 0; i < g->ncrates; i++) {
+        const Crate *cr = &g->crate[i];
+        float h = cr->size / 2, ca = cosf(cr->ang), sa = sinf(cr->ang), u;
+        uint32_t wood = cr->flash ? 0x00F0D9A0u : 0x00805A2Cu;
+        if (cr->hp <= 0) continue;
+        for (u = -h + 6; u <= h - 6; u += 7)                /* filled, rotated */
+            world_line(s, cam, cr->x + (-h + 6) * ca - u * sa, cr->y + (-h + 6) * sa + u * ca,
+                       cr->x + (h - 6) * ca - u * sa, cr->y + (h - 6) * sa + u * ca, 6.0f, wood);
+#define CX(a, b) (cr->x + ((a) * ca - (b) * sa) * (h - 4))
+#define CY(a, b) (cr->y + ((a) * sa + (b) * ca) * (h - 4))
+        world_line(s, cam, CX(-1, -1), CY(-1, -1), CX(1, -1), CY(1, -1), 4.0f, 0x00C4914Au);
+        world_line(s, cam, CX(1, -1), CY(1, -1), CX(1, 1), CY(1, 1), 4.0f, 0x00B0813Fu);
+        world_line(s, cam, CX(1, 1), CY(1, 1), CX(-1, 1), CY(-1, 1), 4.0f, 0x009A6E34u);
+        world_line(s, cam, CX(-1, 1), CY(-1, 1), CX(-1, -1), CY(-1, -1), 4.0f, 0x00B0813Fu);
+        world_line(s, cam, CX(-1, 1), CY(-1, 1), CX(1, -1), CY(1, -1), 4.0f, 0x00B0813Fu);
+#undef CX
+#undef CY
+    }
+
+    for (i = 0; i < g->nsaws; i++) {
+        const Saw *w = &g->saw[i];
+        float a = g->frame * 0.22f;
+        for (j = 0; j < 12; j++) {
+            float t = a + j * 0.5236f;
+            world_line(s, cam, w->x + cosf(t) * w->r * 0.7f, w->y + sinf(t) * w->r * 0.7f,
+                       w->x + cosf(t + 0.25f) * w->r, w->y + sinf(t + 0.25f) * w->r,
+                       5.0f, 0x00C9D2E0u);
+        }
+        world_disc(s, cam, w->x, w->y, w->r * 0.78f, 0x008D97AAu);
+        world_disc(s, cam, w->x, w->y, w->r * 0.3f, 0x00333A4Cu);
+        world_disc(s, cam, w->x + cosf(a) * w->r * 0.5f, w->y + sinf(a) * w->r * 0.5f, 6, 0x00333A4Cu);
+    }
+}
+
 void render_game(const Surface *s, const Game *g)
 {
     Camera c = g->cam;
@@ -183,51 +430,9 @@ void render_game(const Surface *s, const Game *g)
         c.y += cosf(g->frame * 3.7f) * g->shake;
     }
 
-    /* night sky */
-    for (i = 0; i < 12; i++) {
-        uint32_t col = g->stage == STAGE_ICE
-            ? ((uint32_t)(10 + i) << 16) | ((uint32_t)(17 + i * 2) << 8) | (uint32_t)(38 + i * 3)
-            : ((uint32_t)(30 + i * 3) << 16) | ((uint32_t)(20 + i * 2) << 8) | (uint32_t)(28 + i);
-        fill_rect(s, 0, s->h * i / 12, s->w, s->h * (i + 1) / 12, col);
-    }
-    /* far-off rounded hills, moving slower than the stage */
-    for (i = 0; i < 7; i++) {
-        Camera far = c;
-        far.x *= 0.3f; far.y *= 0.3f;
-        far.zoom = (c.zoom + s->h / 720.0f) * 0.5f;
-        world_disc(s, &far, -780.0f + i * 260, 520.0f + (i * 83) % 140,
-                   190.0f + (i * 61) % 90,
-                   g->stage == STAGE_ICE ? 0x00172244u : 0x00342430u);
-    }
-    /* drifting dust */
-    for (i = 0; i < 60; i++) {
-        int x = (int)((i * 397u + g->frame / (2 + i % 3)) % (uint32_t)s->w);
-        int y = (int)((i * 211u + g->frame / 4) % (uint32_t)s->h);
-        fill_rect(s, x, y, x + 2, y + 2, 0x005B6C9Cu);
-    }
+    draw_backdrop(s, g, &c);
 
-    for (i = 0; i < g->nblocks; i++) {
-        const Block *b = &g->block[i];
-        if (b->hp <= 0) continue;
-        if (g->stage == STAGE_ICE) {
-            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00BDF2F0u : 0x00275A6Eu);
-            world_rect(s, cam, b->x, b->y, b->w, 9, 0x00E8FBF8u);
-            for (j = 18; j < (int)b->w - 8; j += 40)        /* snow drips */
-                world_disc(s, cam, b->x + j, b->y + 9, 4.0f + (j * 7 + i) % 5, 0x00E8FBF8u);
-        } else {
-            uint32_t wood = b->flash ? 0x00F0D9A0u : 0x00805A2Cu;
-            world_rect(s, cam, b->x, b->y, b->w, b->h, 0x00B0813Fu);
-            world_rect(s, cam, b->x + 8, b->y + 8, b->w - 16, b->h - 16, wood);
-            world_line(s, cam, b->x + 8, b->y + b->h - 8, b->x + b->w - 8, b->y + 8,
-                       4.0f, 0x00B0813Fu);
-        }
-        if (b->hp <= 40) {                                  /* about to break */
-            world_line(s, cam, b->x + b->w * 0.3f, b->y, b->x + b->w * 0.5f,
-                       b->y + b->h * 0.6f, 1.5f, 0x000B1228u);
-            world_line(s, cam, b->x + b->w * 0.5f, b->y + b->h * 0.6f,
-                       b->x + b->w * 0.72f, b->y + b->h, 1.5f, 0x000B1228u);
-        }
-    }
+    draw_world(s, g, cam);
 
     if (g->laser_t > 0) {
         float x = g->laser_x;
@@ -246,8 +451,9 @@ void render_game(const Surface *s, const Game *g)
         if (d->type == W_NONE) continue;
         if (d->vy > 0)                  /* light beam: everyone sees it coming */
             world_rect(s, cam, d->x - 2, d->y - 190, 4, 170, 0x008A84B8u);
-        world_disc(s, cam, d->x, d->y - 9, 15.0f + (g->frame / 8) % 4, 0x004A4A78u);
-        draw_gun(s, cam, d->type, d->x - 6, d->y - 8, 1.0f, 0.0f);
+        glow(s, cam, d->x, d->y - 9, 34.0f + (g->frame / 8) % 5,
+             d->type == W_ROCKET ? 0x00FF7A4Au : d->type == W_SHOTGUN ? 0x00FFC24Au : 0x007FD0FFu, 170);
+        draw_gun(s, cam, d->type, d->x - 6, d->y - 8, cosf(d->spin), sinf(d->spin));
     }
 
     for (i = 0; i < NPLAYERS; i++) {
@@ -262,19 +468,52 @@ void render_game(const Surface *s, const Game *g)
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
-        world_line(s, cam, b->x - b->vx * 1.6f, b->y - b->vy * 1.6f,
-                   b->x, b->y, 3.0f, 0x00FF9A2Eu);
-        world_disc(s, cam, b->x, b->y, 4.5f, 0x00FFF3A8u);
+        glow(s, cam, b->x, b->y, b->rocket ? 34 : 18, 0x00FFA63Au, 190);
+        if (b->rocket) {
+            world_line(s, cam, b->x - b->vx, b->y - b->vy, b->x, b->y, 6.0f, 0x00E9EEF5u);
+            world_disc(s, cam, b->x, b->y, 6.0f, 0x00FF6A3Du);
+        } else {
+            world_line(s, cam, b->x - b->vx * 2.0f, b->y - b->vy * 2.0f,
+                       b->x, b->y, 2.6f, 0x00FFC24Au);
+            world_disc(s, cam, b->x, b->y, 4.0f, 0x00FFF8D0u);
+        }
     }
     for (i = 0; i < MAX_PARTS; i++) {
         const Part *p = &g->part[i];
-        float r;
+        float k, rad;
+        Vec v;
         if (p->life <= 0) continue;
-        r = p->size * (p->life > 12 ? 1.0f : p->life / 12.0f);
-        if (p->square)
-            world_rect(s, cam, p->x - r, p->y - r, r * 2, r * 2, p->color);
-        else
-            world_disc(s, cam, p->x, p->y, r, p->color);
+        k = (float)p->life / (float)p->max;         /* 1 -> 0 over its life */
+        v = to_screen(s, cam, p->x, p->y);
+        rad = p->size * cam->zoom;
+        switch (p->kind) {
+        case FX_SPARK:
+            world_line(s, cam, p->x - p->vx * 1.6f, p->y - p->vy * 1.6f, p->x, p->y,
+                       p->size * k, p->color);
+            soft_disc(s, v.x, v.y, rad * 3, p->color, (int)(110 * k), 1);
+            break;
+        case FX_SMOKE:
+            soft_disc(s, v.x, v.y, rad, p->color, (int)(130 * k), 0);
+            break;
+        case FX_SQUARE: {
+            float a = p->life * 0.3f, q = p->size * (k > 0.3f ? 1.0f : k / 0.3f);
+            world_line(s, cam, p->x - cosf(a) * q * 0.6f, p->y - sinf(a) * q * 0.6f,
+                       p->x + cosf(a) * q * 0.6f, p->y + sinf(a) * q * 0.6f, q * 0.55f, p->color);
+            break;
+        }
+        case FX_RING: {
+            int n;
+            float rr2 = p->size * (1.0f - k * k);
+            for (n = 0; n < 28; n++)
+                soft_disc(s, v.x + cosf(n * 0.2244f) * rr2 * cam->zoom,
+                          v.y + sinf(n * 0.2244f) * rr2 * cam->zoom,
+                          (2.0f + 7.0f * k) * cam->zoom, p->color, (int)(200 * k), 1);
+            break;
+        }
+        default:
+            soft_disc(s, v.x, v.y, rad * 2.2f * k, p->color, 90, 1);
+            disc(s, v.x, v.y, rad * (0.4f + 0.6f * k), p->color);
+        }
     }
 
     /* scoreboard */

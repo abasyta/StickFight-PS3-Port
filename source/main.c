@@ -11,6 +11,7 @@
 
 #include "game.h"
 #include "render.h"
+#include "audio.h"
 
 #define CB_SIZE   0x100000
 #define HOST_SIZE (32 * 1024 * 1024)
@@ -119,6 +120,8 @@ static void read_pads(Input in[NPLAYERS])
                 last[i].ay = ay;
                 last[i].jump = data.BTN_CROSS || data.BTN_L1;
                 last[i].attack = data.BTN_SQUARE || data.BTN_R1;
+                last[i].dash = data.BTN_CIRCLE;
+                last[i].toss = data.BTN_TRIANGLE;
             }
         }
         in[i] = last[i];
@@ -128,7 +131,7 @@ static void read_pads(Input in[NPLAYERS])
 int main(void)
 {
     gcmContextData *ctx;
-    u32 off[2], *buf[2];
+    u32 off[2], *buf[2], *canvas;
     int w, h, cur = 0;
     static Game game;
     Input in[NPLAYERS];
@@ -138,6 +141,9 @@ int main(void)
     ioPadInit(7);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_system_event, NULL);
     game_init(&game);
+    audio_start();
+    canvas = (u32 *)memalign(128, w * h * sizeof(u32));
+    if (!canvas) return 1;
 
     memset(buf[1], 0, w * h * sizeof(u32));
     flip(ctx, 1);
@@ -147,18 +153,23 @@ int main(void)
         sysUtilCheckCallback();
         read_pads(in);
         game_update(&game, in, w, h);
+        audio_update(game.sfx);
 
-        wait_flip();
-        s.px = buf[cur];
+        /* draw in main memory (blending needs reads), then copy to video */
+        s.px = canvas;
         s.w = w;
         s.h = h;
         render_game(&s, &game);
+
+        wait_flip();
+        memcpy(buf[cur], canvas, w * h * sizeof(u32));
         flip(ctx, cur);
         cur ^= 1;
     }
 
     gcmSetWaitFlip(ctx);
     rsxFinish(ctx, 1);
+    audio_stop();
     ioPadEnd();
     return 0;
 }

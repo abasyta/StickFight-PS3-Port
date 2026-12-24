@@ -71,7 +71,7 @@ int main(int argc, char **argv)
 
     all_human();                                /* pick up, shoot, hurt */
     teleport(2, -100, 300); teleport(3, 150, 300);
-    g.drop[0] = (Drop){ W_PISTOL, 7, 30, -100, 300, 0, 0 };
+    g.drop[0] = (Drop){ .type = W_PISTOL, .ammo = 7, .age = 30, .x = -100, .y = 300 };
     run(2);
     assert(g.pl[2].weapon == W_PISTOL);
     run(20);
@@ -90,12 +90,37 @@ int main(int argc, char **argv)
     for (k = 0, i = 0; i < g.nblocks; i++) k += g.block[i].hp <= 0;
     assert(k >= 1);
 
+    all_human();                                /* standing off-centre turns a crate */
+    g.stage = STAGE_CRATES;
+    g.round = 1;
+    for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
+    run(400);
+    assert(g.stage == STAGE_CRATES && g.ncrates == 7);
+    teleport(0, g.crate[3].x + 30, 290); run(25);
+    assert(fabsf(g.crate[3].ang) > 0.1f);
+
+    all_human();                                /* a rocket clears the area */
+    teleport(2, -100, 300); teleport(3, 130, 300);
+    g.pl[2].weapon = W_ROCKET; g.pl[2].ammo = 3;
+    in[2].ax = 1; in[2].attack = 1; run(40);
+    assert(g.pl[3].hp < 60);
+
     all_human();                                /* last one standing wins */
     for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
     run(2);
     assert(g.winner == 0 && g.pl[0].score == 1);
     run(300);
     assert(g.round == 2 && g.stage == STAGE_CRATES && !g.pl[1].dead);
+
+    all_human();                                /* nobody dies just by spawning */
+    for (f = 1; f < 40; f++) {
+        for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
+        run(200);
+        assert(g.over_t == 0);
+        g.drop_timer = 1000000;
+        run(45);
+        for (i = 0; i < NPLAYERS; i++) assert(!g.pl[i].dead);
+    }
 
     memset(in, 0, sizeof(in));                  /* four bots, long soak */
     game_init(&g);
@@ -125,7 +150,16 @@ int main(int argc, char **argv)
             for (k = 0; k < NPLAYERS; k++) guns += g.pl[k].weapon != W_NONE;
             if (!taken && live && guns > 1) { shot(dir, "2_fight"); taken = 1; }
         }
-        if (g.over_t == 30) shot(dir, "3_win");
+        if (dir && g.round >= 3) {
+            static int seen[NSTAGES], wait;
+            char name[32];
+            wait = g.over_t ? 0 : wait + 1;
+            if (!seen[g.stage] && wait > 300) {
+                sprintf(name, "3_stage%d", g.stage);
+                shot(dir, name);
+                seen[g.stage] = 1;
+            }
+        }
     }
     printf("rounds %d, wins %d/%d/%d/%d, armed frames %d, pistol shots %d\n",
            rounds, wins[0], wins[1], wins[2], wins[3], armed, shots);

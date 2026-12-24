@@ -64,9 +64,9 @@ void bot_think(Game *g, int me, Input *out)
     /* gaps: jump them if there is ground beyond, otherwise stay put */
     if (p->grounded && out->move != 0) {
         float s = out->move > 0 ? 1.0f : -1.0f;
-        if (game_floor_below(g, p->x + s * 40, p->y - 2) >= KILL_Y) {
-            if (game_floor_below(g, p->x + s * 110, p->y - 2) < KILL_Y ||
-                game_floor_below(g, p->x + s * 170, p->y - 2) < KILL_Y)
+        if (game_floor_below(g, p->x + s * 40, p->y - 60) >= KILL_Y) {
+            if (game_floor_below(g, p->x + s * 110, p->y - 60) < KILL_Y ||
+                game_floor_below(g, p->x + s * 170, p->y - 60) < KILL_Y)
                 out->jump = !p->prev_jump;
             else
                 out->move = 0;
@@ -75,12 +75,26 @@ void bot_think(Game *g, int me, Input *out)
     if (!p->grounded && p->vy < 0) out->jump = 1;       /* full-height jumps */
 
     /* step out from under the laser */
-    if (g->laser_t > 0 && fabsf(p->x - g->laser_x) < 60 && game_rand(g, 3) != 0)
+    if (g->laser_t > 0 && g->round_t < SUDDEN_DEATH + 600 && fabsf(p->x - g->laser_x) < 60 && game_rand(g, 3) != 0)
         out->move = p->x >= g->laser_x ? 1.0f : -1.0f;
 
     /* falling with nothing below: steer back to the middle */
-    if (!p->grounded && game_floor_below(g, p->x, p->y - 2) >= KILL_Y)
+    if (!p->grounded && game_floor_below(g, p->x, p->y - 60) >= KILL_Y)
         out->move = p->x > 0 ? -1.0f : 1.0f;
+
+    /* keep clear of saw blades; hop over them when they come close */
+    for (i = 0; i < g->nsaws; i++) {
+        const Saw *s = &g->saw[i];
+        if (fabsf(s->x - p->x) < s->r + 70 && fabsf(s->y - (p->y - 30)) < s->r + 50) {
+            out->jump = !p->prev_jump;
+            out->move = p->x >= s->x ? 1.0f : -1.0f;
+        }
+    }
+    if (enemy >= 0 && fabsf(dx) > 90 && fabsf(dx) < 220 && fabsf(dy) < 50 &&
+        game_floor_below(g, tx, p->y - 60) < KILL_Y && game_rand(g, 120) == 0) {
+        out->dash = !p->prev_dash;
+        out->ax = dx > 0 ? 1.0f : -1.0f;
+    }
 
     /* a human can dodge: bots hesitate, and their aim wobbles */
     if (enemy >= 0) {

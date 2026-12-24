@@ -9,6 +9,8 @@ Original code, art and stages.
 - Guns kick you backwards: shoot downwards to fly
 - Cross / L1: jump (hold for higher)
 - Square / R1: punch, or shoot when holding a gun
+- Circle: dash kick
+- Triangle: throw your weapon
 - PS button > Quit Game: exit
 
 Up to 4 controllers. Any fighter without one is played by the computer.
@@ -18,3 +20,5 @@ Last one standing wins the round.
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).
 Install the `*-CFW.pkg` file from USB.
+
+Sounds and music are synthesized by `tools/gen_audio.py` (output in `data/`).

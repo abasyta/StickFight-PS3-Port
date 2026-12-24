@@ -7,23 +7,38 @@
 #define MAX_BLOCKS  24
 #define MAX_DROPS   4
 #define MAX_BULLETS 48
-#define MAX_PARTS   320
+#define MAX_PARTS   600
+#define MAX_CRATES  8
+#define MAX_SAWS    3
+#define SCARF       4
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   16
 
 enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
-enum { W_NONE, W_PISTOL, W_SHOTGUN };
-enum { STAGE_ICE, STAGE_CRATES, NSTAGES };
+enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET };
+enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, NSTAGES };
+enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
+enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
+       SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256 };
 
 typedef struct { float x, y; } Vec;
 /* hp <= 0: the block is gone. flash: frames to draw it bright after damage. */
-typedef struct { float x, y, w, h; int oneway, hp, flash; } Block;
+typedef struct {
+    float x, y, w, h;
+    int oneway, hp, flash;
+    float hx, hy, ax, ay, phase;    /* home position and swing */
+    float dx, dy, belt;             /* last movement; conveyor speed */
+} Block;
+/* A loose crate: turns under whoever stands off-centre. x,y = its centre. */
+typedef struct { float x, y, hy, vy, ang, av, size; int hp, flash; } Crate;
+typedef struct { float x, y, r, hx, hy, ax, phase; } Saw;
 
 typedef struct {
     float move;            /* -1 .. 1 */
     float ax, ay;          /* aim; (0,0) = straight ahead */
     int jump, attack;      /* held state */
+    int dash, toss;        /* dash kick, throw weapon */
     int human;             /* 0: the game plays this fighter itself */
 } Input;
 
@@ -32,30 +47,36 @@ typedef struct {
     float ax, ay;          /* unit aim vector */
     int dir, grounded, punch_t, has_hit, arm, air_punched;
     int ragdoll, rag_t, getup_t, coyote;
-    int prev_jump, prev_attack;
+    int prev_jump, prev_attack, prev_dash, prev_toss;
+    int dash_t, dash_cd, on_block, on_crate;
     int hp, dead, weapon, ammo, cooldown, score, human;
     float walk;
     uint32_t color;
     Vec p[NPOINTS], old[NPOINTS];   /* the body, always physically simulated */
+    Vec scarf[SCARF], scarf_old[SCARF];
 } Player;
 
-typedef struct { int type, ammo, age; float x, y, vx, vy; } Drop;
-typedef struct { int life, owner, dmg; float x, y, vx, vy; } Bullet;
-typedef struct { int life, square; float x, y, vx, vy, size; uint32_t color; } Part;
+typedef struct { int type, ammo, age, thrower, hot; float x, y, vx, vy, spin; } Drop;
+typedef struct { int life, owner, dmg, rocket; float x, y, vx, vy; } Bullet;
+typedef struct { int life, max, kind; float x, y, vx, vy, size; uint32_t color; } Part;
 typedef struct { float x, y, zoom; } Camera;
 
 typedef struct {
     Player pl[NPLAYERS];
     Block block[MAX_BLOCKS];
+    Crate crate[MAX_CRATES];
+    Saw saw[MAX_SAWS];
     Drop drop[MAX_DROPS];
     Bullet bullet[MAX_BULLETS];
     Part part[MAX_PARTS];
     Camera cam;
     uint32_t seed, frame;
-    int nblocks, stage, drop_timer, over_t, winner, round;
+    int nblocks, ncrates, nsaws, stage, drop_timer, over_t, winner, round;
     int freeze;                     /* hit-stop frames left */
+    int round_t;                    /* frames this round has lasted */
     int laser_t; float laser_x;     /* crate stage only */
     float shake;
+    unsigned int sfx;               /* sounds to start this frame */
 } Game;
 
 void game_init(Game *g);
@@ -63,9 +84,11 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h);
 void game_pose(const Player *pl, Vec out[NPOINTS]);
 float game_floor_below(const Game *g, float x, float y);
 int game_rand(Game *g, int n);
+float game_crate_top(const Crate *c, float x, float *slope);
 void bot_think(Game *g, int me, Input *out);
 
 /* laser_t counts down: above LASER_FIRE it is only aiming, then it burns */
+#define SUDDEN_DEATH 1500          /* then lasers come on every stage */
 #define LASER_WARN 90
 #define LASER_FIRE 20
 
