@@ -4,8 +4,9 @@
 Original code, art and stages.
 
 ## Menu
-Play (lobby: your colour, number of fighters, bot colours, Ready), Options
-(music, sounds, controls), Exit. Start pauses a match.
+The game opens in a small room with three cardboard boxes: PLAY, OPTIONS and
+EXIT. Walk, jump into a box and it closes over you; Circle pops you out again.
+Start pauses a match.
 
 ## Controls
 - Left stick / D-pad: move

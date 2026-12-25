@@ -281,6 +281,8 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
                    x - ax * 15 + nx * 7, y - ay * 15 + ny * 7, 4.0f, 0x00C08552u);
 }
 
+static float stage_x;
+
 static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
                         int idx, int leader)
 {
@@ -307,12 +309,12 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
             world_line(s, cam, pl->scarf[i].x, pl->scarf[i].y,
                        pl->scarf[i + 1].x, pl->scarf[i + 1].y, 3.6f - i * 0.7f, dark);
         for (i = 0; i < 10; i++)
-            capsule(s, p[limb[i][0]], p[limb[i][1]], 5.0f * cam->zoom, 0x00080C18u);
-        disc(s, p[P_HEAD].x, p[P_HEAD].y, 15.0f * cam->zoom, 0x00080C18u);
+            capsule(s, p[limb[i][0]], p[limb[i][1]], 4.2f * cam->zoom, 0x00080C18u);
+        disc(s, p[P_HEAD].x, p[P_HEAD].y, 11.6f * cam->zoom, 0x00080C18u);
     }
     for (i = 0; i < 10; i++)
-        capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, body);
-    disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, body);
+        capsule(s, p[limb[i][0]], p[limb[i][1]], 2.8f * cam->zoom, body);
+    disc(s, p[P_HEAD].x, p[P_HEAD].y, 9.8f * cam->zoom, body);
     if (pl->ragdoll && !pl->dead)               /* seeing stars */
         for (i = 0; i < 3; i++) {
             float a = pl->rag_t * 0.25f + i * 2.094f;
@@ -320,37 +322,44 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
                        3.0f, 0x00FFE45Au);
         }
 
-    disc(s, p[P_HAND_L].x, p[P_HAND_L].y, 4.5f * cam->zoom, pl->color);
-    disc(s, p[P_HAND_R].x, p[P_HAND_R].y, 4.5f * cam->zoom, pl->color);
+    disc(s, p[P_HAND_L].x, p[P_HAND_L].y, 3.5f * cam->zoom, pl->color);
+    disc(s, p[P_HAND_R].x, p[P_HAND_R].y, 3.5f * cam->zoom, pl->color);
 
     {   /* eyes follow the aim; crosses when knocked out */
-        float ex = w[P_HEAD].x + pl->ax * 4, ey = w[P_HEAD].y - 5 + pl->ay * 3;
+        float ex = w[P_HEAD].x + pl->ax * 3, ey = w[P_HEAD].y - 4 + pl->ay * 2;
         for (i = -1; i <= 1; i += 2) {
-            float x = ex + i * 4.0f;
+            float x = ex + i * 3.0f;
             if (pl->dead) {
                 world_line(s, cam, x - 2.5f, ey - 2.5f, x + 2.5f, ey + 2.5f, 1.0f, 0x00080C18u);
                 world_line(s, cam, x - 2.5f, ey + 2.5f, x + 2.5f, ey - 2.5f, 1.0f, 0x00080C18u);
             } else {
-                world_disc(s, cam, x, ey, pl->ragdoll ? 2.8f : 2.2f, 0x00080C18u);
+                world_disc(s, cam, x, ey, pl->ragdoll ? 2.2f : 1.7f, 0x00080C18u);
             }
         }
     }
 
     if (pl->dead) return;
-    if (pl->weapon != W_NONE)
-        draw_gun(s, cam, pl->weapon, w[P_HAND_R].x, w[P_HAND_R].y - 3, pl->ax, pl->ay);
+    if (pl->weapon != W_NONE) {                 /* gun shrunk around the grip */
+        float gx = w[P_HAND_R].x, gy = w[P_HAND_R].y - 3;
+        Camera small = *cam;
+        small.zoom = cam->zoom * PS;
+        small.x = gx - (gx - cam->x) / PS;
+        small.y = gy - (gy - cam->y) / PS;
+        draw_gun(s, &small, pl->weapon, gx, gy, pl->ax, pl->ay);
+    }
 
     head = w[P_HEAD];
     if (idx == leader) {                /* crown for whoever is ahead */
         int k;
-        world_rect(s, cam, head.x - 11, head.y - 26, 22, 7, 0x00FFD83Du);
+        world_rect(s, cam, head.x - 8, head.y - 20, 16, 5, 0x00FFD83Du);
         for (k = -1; k <= 1; k++)
-            world_line(s, cam, head.x + k * 9, head.y - 25,
-                       head.x + k * 10, head.y - 33, 2.5f, 0x00FFD83Du);
+            world_line(s, cam, head.x + k * 6.5f, head.y - 19,
+                       head.x + k * 7.5f, head.y - 25, 1.8f, 0x00FFD83Du);
     }
+    if (idx < 0) return;                /* menu room: no tags */
     {   /* name tag and health bar */
         char tag[4] = { 'P', (char)('1' + idx), 0, 0 };
-        Vec t = to_screen(s, cam, head.x, head.y - 56);
+        Vec t = to_screen(s, cam, head.x, head.y - 44);
         int px = s->h >= 700 ? 2 : 1, half = 14 * px;
         text(s, (int)t.x, (int)t.y, px, pl->human ? tag : "BOT", pl->color);
         fill_rect(s, (int)t.x - half, (int)t.y + 9 * px,
@@ -553,6 +562,55 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
     }
 }
 
+/* A death paints the fighter's colour: a gush of blobs that breaks apart. */
+static void draw_splat(const Surface *s, const Game *g, const Camera *cam, int who)
+{
+    float dx = g->splat[who].dx, dy = g->splat[who].dy;
+    int t = g->splat[who].t, fell = g->splat[who].fell, i, pass;
+    uint32_t col = g->splat[who].color, dark = (col >> 2) & 0x003F3F3Fu;
+    float big = (fell ? 46.0f : 24.0f), grow = t < 12 ? t / 12.0f : 1.0f;
+    Vec o;
+
+    if (t <= 0 || t > 80) return;
+    o = to_screen(s, cam, g->splat[who].x, g->splat[who].y);
+    o.x = fminf(fmaxf(o.x, 0), (float)s->w);    /* burst from the screen's edge */
+    o.y = fminf(fmaxf(o.y, 0), (float)s->h);
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < 16; i++) {
+            float side = (float)((i * 3 + who) % 5 - 2) * 0.17f;
+            float far = i * big * 0.42f * grow + (t > 12 ? (t - 12) * (i % 5) * 0.9f : 0);
+            float r = big * (1.0f - i * 0.045f) - (t > 16 ? (t - 16) * (0.35f + (i * 7 % 5) * 0.28f) : 0);
+            float x, y;
+            if (r < 1.0f) continue;
+            x = o.x + (dx * far - dy * side * big * (1 + i * 0.07f)) * cam->zoom;
+            y = o.y + (dy * far + dx * side * big * (1 + i * 0.07f)) * cam->zoom;
+            if (pass == 0) disc(s, x + 7, y + 9, r * cam->zoom, dark);
+            else           disc(s, x, y, r * cam->zoom * 0.92f, col);
+        }
+}
+
+/* The menu room: wall, floor and the fighter. The menu draws the boxes. */
+void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player)
+{
+    int i;
+    Vec floor = to_screen(s, cam, 0, ROOM_FLOOR);
+    for (i = 0; i < 16; i++)
+        fill_rect(s, 0, s->h * i / 16, s->w, s->h * (i + 1) / 16,
+                  ((uint32_t)(40 + i * 2) << 16) | ((uint32_t)(34 + i) << 8) | (uint32_t)(44 + i));
+    for (i = -480; i < 480; i += 80)                /* wallpaper */
+        world_rect(s, cam, i, -400, 34, 700, 0x00453A50u);
+    fill_rect(s, 0, (int)floor.y, s->w, s->h, 0x00211A24u);
+    fill_rect(s, 0, (int)floor.y, s->w, (int)floor.y + s->h / 90, 0x008A6F5Au);
+    world_rect(s, cam, -520, -600, 40, 900, 0x00120E18u);
+    world_rect(s, cam, 480, -600, 40, 900, 0x00120E18u);
+    if (show_player) draw_player(s, &g->pl[0], cam, -1, -2);
+}
+
+Vec render_point(const Surface *s, const Camera *cam, float x, float y)
+{
+    return to_screen(s, cam, x, y);
+}
+
 void draw_box(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c)
 {
     fill_rect(s, x0, y0, x1, y1, c);
@@ -588,6 +646,15 @@ void render_game(const Surface *s, const Game *g)
 
     draw_backdrop(s, g, &c);
 
+    {   /* between rounds the whole stage slides past the fighters */
+        float off = 0;
+        if (g->over_t > WIN_HOLD)
+            off = -(float)(g->over_t - WIN_HOLD) / SLIDE * s->w * 1.15f;
+        else if (g->count > 3 * COUNT_STEP)
+            off = (float)(g->count - 3 * COUNT_STEP) / SLIDE * s->w * 1.15f;
+        stage_x = -off / c.zoom;
+        c.x += stage_x;
+    }
     draw_world(s, g, cam);
 
     if (g->stage == STAGE_LAVA) {
@@ -628,8 +695,10 @@ void render_game(const Surface *s, const Game *g)
     }
     if (tie) leader = -1;
 
+    c.x -= stage_x;
     for (i = 0; i < NPLAYERS; i++)
-        draw_player(s, &g->pl[i], cam, i, leader);
+        if (g->over_t <= WIN_HOLD || !g->pl[i].dead)
+            draw_player(s, &g->pl[i], cam, i, leader);
 
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
@@ -693,6 +762,9 @@ void render_game(const Surface *s, const Game *g)
         }
     }
 
+    for (i = 0; i < NPLAYERS; i++)
+        draw_splat(s, g, cam, i);
+
     /* dark frame pulls the eye to the fight */
     for (i = 0; i < 4; i++) {
         int t = s->h / 90 * (4 - i);
@@ -703,17 +775,31 @@ void render_game(const Surface *s, const Game *g)
         fill_rect(s, s->w - t / 2, 0, s->w, s->h, edge);
     }
 
-    /* scoreboard */
-    for (i = 0; i < NPLAYERS; i++) {
-        int px = s->h >= 700 ? 4 : 2, x = s->w * (2 * i + 1) / 8;
-        char tag[3] = { 'P', (char)('1' + i), 0 };
-        if (g->pl[i].out) continue;
-        text(s, x, s->h / 18, px, tag, g->pl[i].color);
-        for (j = 0; j < g->pl[i].score && j < 10; j++)
-            fill_rect(s, x - 50 + j * 10, s->h / 18 + 9 * px,
-                      x - 50 + j * 10 + 7, s->h / 18 + 9 * px + 7, g->pl[i].color);
+    /* scoreboard: a crown and a number in each fighter's colour */
+    {
+        int n = 0, px = s->h >= 700 ? 5 : 3, seen = 0;
+        for (i = 0; i < NPLAYERS; i++) n += !g->pl[i].out;
+        for (i = 0; i < NPLAYERS; i++) {
+            char num[4];
+            int x, y = s->h / 14, k = 0, v = g->pl[i].score % 1000;
+            uint32_t col = g->pl[i].color;
+            if (g->pl[i].out) continue;
+            x = seen < (n + 1) / 2 ? s->w / 22 + seen * s->w / 16
+                                   : s->w - s->w / 22 - (n - 1 - seen) * s->w / 16;
+            seen++;
+            if (v >= 100) num[k++] = (char)('0' + v / 100);
+            if (v >= 10) num[k++] = (char)('0' + v / 10 % 10);
+            num[k++] = (char)('0' + v % 10);
+            num[k] = 0;
+            fill_rect(s, x - 2 * px, y - 2 * px, x + 2 * px, y - px, col);
+            for (j = -1; j <= 1; j++)
+                fill_rect(s, x + j * px * 3 / 2 - px / 2, y - 3 * px,
+                          x + j * px * 3 / 2 + px / 2, y - 2 * px, col);
+            text(s, x, y, px, num, col);
+        }
     }
-    if (g->count > 0 || (g->round_t < 30 && g->over_t == 0)) {
+    if (g->over_t == 0 &&
+        ((g->count > 0 && g->count <= 3 * COUNT_STEP) || (g->count == 0 && g->round_t < 30))) {
         char num[2] = { (char)('0' + (g->count + COUNT_STEP - 1) / COUNT_STEP), 0 };
         int left = g->count % COUNT_STEP;               /* numbers pop in */
         int px = s->h / 40 + (left > COUNT_STEP - 8 ? (left - COUNT_STEP + 8) / 2 : 0);
@@ -721,11 +807,18 @@ void render_game(const Surface *s, const Game *g)
         text(s, s->w / 2 + px / 2, s->h / 4 + px / 2, px, word, 0x00080C18u);
         text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
     }
-    if (g->over_t > 0 && g->over_t < 40)
-        draw_text(s, s->w / 2, s->h / 4, s->h / 60, "K.O.", 0x00FF5C57u);
-    if (g->over_t > 0 && g->winner >= 0) {
-        char msg[9] = "P1 WINS!";
-        msg[1] = (char)('1' + g->winner);
-        text(s, s->w / 2, s->h / 6, s->h / 72, msg, g->pl[g->winner].color);
+    if (g->count > 0) {                                 /* which stage this is */
+        static const char *const NAME[NSTAGES] = {
+            "ICE", "CRATES", "CHAINS", "FACTORY", "SNAKE PIT", "ARENA", "SNAKE RAIN", "LAVA"
+        };
+        draw_text(s, s->w / 2, s->h / 24, s->h / 180, NAME[g->stage], 0x00E8ECF8u);
+    }
+    if (g->over_t > 8 && g->over_t <= WIN_HOLD + SLIDE && g->winner >= 0) {
+        static const char *const PRAISE[4] = {
+            "LEGENDARY!", "TOO EASY!", "UNTOUCHABLE!", "STICKTASTIC!"
+        };
+        int big = s->h / 55, t = g->over_t - 8;         /* slams in, settles */
+        int px = t < 8 ? big + (8 - t) : big;
+        draw_text(s, s->w / 2, s->h / 3, px, PRAISE[g->praise], g->pl[g->winner].color);
     }
 }

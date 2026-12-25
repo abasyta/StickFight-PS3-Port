@@ -130,14 +130,14 @@ void bot_think(Game *g, int me, Input *out)
 
     /* a human can dodge: bots hesitate, and their aim wobbles */
     if (enemy >= 0) {
-        float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80);
+        float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80 * PS);
         float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
         if (p->weapon != W_NONE) {
             out->ax = ex / dist + (game_rand(g, 21) - 10) * 0.012f;
             out->ay = ey / dist + (game_rand(g, 21) - 10) * 0.012f;
             if (dist < 620)
                 out->attack = game_rand(g, 26) == 0;
-        } else if (dist < 80) {
+        } else if (dist < 80 * PS) {
             out->ax = ex / dist;
             out->ay = ey / dist;
             out->attack = !p->prev_attack && game_rand(g, 9) == 0;

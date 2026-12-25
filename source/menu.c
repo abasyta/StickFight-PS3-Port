@@ -1,4 +1,4 @@
-/* Title, lobby, options and pause screens. */
+/* The menu room with its cardboard boxes, and the panels inside them. */
 #include <math.h>
 #include <string.h>
 #include "menu.h"
@@ -9,6 +9,14 @@ static const char *const COLOR_NAME[NCOLORS] = {
     "RED", "BLUE", "GREEN", "YELLOW", "PURPLE", "ORANGE", "TEAL", "WHITE"
 };
 
+static void to_room(Menu *m)
+{
+    game_room_init(&m->room, m->color[0]);
+    m->screen = SCREEN_ROOM;
+    m->row = 0;
+    m->lid_t = m->pop_t = 0;
+}
+
 void menu_init(Menu *m)
 {
     int i;
@@ -16,18 +24,39 @@ void menu_init(Menu *m)
     m->fighters = NPLAYERS;
     for (i = 0; i < NPLAYERS; i++) m->color[i] = i;
     m->music = m->sfx = 1;
+    to_room(m);
 }
 
 static int rows(const Menu *m)
 {
-    return m->screen == SCREEN_TITLE ? 3 : m->screen == SCREEN_LOBBY ? L_READY + 1 :
-           m->screen == SCREEN_OPTIONS ? 3 : 3;
+    return m->screen == SCREEN_LOBBY ? L_READY + 1 : 3;
 }
 
 static void go(Menu *m, int screen, int row)
 {
     m->screen = screen;
     m->row = row;
+}
+
+/* The box opens and throws the fighter back into the room. */
+static void pop_out(Menu *m)
+{
+    Player *pl = &m->room.pl[0];
+    int i;
+
+    pl->x = game_box_x[m->box];
+    pl->y = ROOM_FLOOR - BOX_HIGH - 6;     /* clear of the walls */
+    pl->vx = -3.6f;
+    pl->vy = -16.0f;
+    pl->dir = -1;
+    pl->grounded = pl->coyote = pl->ragdoll = 0;
+    pl->on_block = -1;
+    pl->color = game_colors[m->color[0]];
+    game_pose(pl, pl->p);
+    for (i = 0; i < NPOINTS; i++) pl->old[i] = pl->p[i];
+    for (i = 0; i < SCARF; i++) pl->scarf[i] = pl->scarf_old[i] = pl->p[P_CHEST];
+    m->pop_t = 40;
+    go(m, SCREEN_ROOM, 0);
 }
 
 /* Next colour that no other fighter wears. */
@@ -42,7 +71,25 @@ static void cycle(Menu *m, int who, int step)
     m->color[who] = c;
 }
 
-unsigned int menu_update(Menu *m, const MenuInput *in, Game *g)
+static unsigned int room_update(Menu *m, const Input *play)
+{
+    const Player *pl = &m->room.pl[0];
+    int i;
+
+    game_room_update(&m->room, play);
+    if (m->pop_t > 0) m->pop_t--;
+    else if (pl->grounded && !pl->ragdoll && pl->y > ROOM_FLOOR - 8)
+        for (i = 0; i < NBOXES; i++)
+            if (fabsf(pl->x - game_box_x[i]) < BOX_HALF) {
+                m->box = i;
+                m->lid_t = 0;
+                m->screen = SCREEN_CLOSING;
+                return m->room.sfx | SFX_SMASH;
+            }
+    return m->room.sfx;
+}
+
+unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *g)
 {
     int step = in->right - in->left, n;
     unsigned int sfx = 0;
@@ -52,9 +99,21 @@ unsigned int menu_update(Menu *m, const MenuInput *in, Game *g)
         if (in->start) go(m, SCREEN_PAUSE, 0);
         return 0;
     }
+    if (m->screen == SCREEN_ROOM) return room_update(m, play);
+    if (m->screen == SCREEN_CLOSING) {
+        if (++m->lid_t >= LID_TIME)
+            go(m, m->box == BOX_PLAY ? SCREEN_LOBBY :
+                  m->box == BOX_OPTIONS ? SCREEN_OPTIONS : SCREEN_EXIT,
+               m->box == BOX_PLAY ? L_READY : 0);
+        if (m->box == BOX_OPTIONS) m->back_to = SCREEN_ROOM;
+        return 0;
+    }
+
     n = rows(m);
-    if (in->up)   { m->row = (m->row + n - 1) % n; sfx |= SFX_BEEP; }
-    if (in->down) { m->row = (m->row + 1) % n; sfx |= SFX_BEEP; }
+    if (m->screen != SCREEN_EXIT) {
+        if (in->up)   { m->row = (m->row + n - 1) % n; sfx |= SFX_BEEP; }
+        if (in->down) { m->row = (m->row + 1) % n; sfx |= SFX_BEEP; }
+    }
     /* unused bot rows are skipped */
     if (m->screen == SCREEN_LOBBY)
         while (m->row >= L_BOT1 && m->row <= L_BOT3 && m->row - L_BOT1 + 1 >= m->fighters)
@@ -62,13 +121,8 @@ unsigned int menu_update(Menu *m, const MenuInput *in, Game *g)
     if (in->ok || step) sfx |= SFX_PICKUP;
 
     switch (m->screen) {
-    case SCREEN_TITLE:
-        if (in->ok && m->row == 0) go(m, SCREEN_LOBBY, L_READY);
-        else if (in->ok && m->row == 1) { m->back_to = SCREEN_TITLE; go(m, SCREEN_OPTIONS, 0); }
-        else if (in->ok) m->screen = SCREEN_QUIT;
-        break;
     case SCREEN_LOBBY:
-        if (in->back) go(m, SCREEN_TITLE, 0);
+        if (in->back) pop_out(m);
         else if (m->row == L_YOU && step) cycle(m, 0, step);
         else if (m->row == L_FIGHTERS && step)
             m->fighters = 2 + (m->fighters - 2 + step + 3) % 3;
@@ -82,13 +136,19 @@ unsigned int menu_update(Menu *m, const MenuInput *in, Game *g)
     case SCREEN_OPTIONS:
         if (m->row == 0 && (in->ok || step)) m->music = !m->music;
         else if (m->row == 1 && (in->ok || step)) m->sfx = !m->sfx;
-        if (in->back || (in->ok && m->row == 2))
-            go(m, m->back_to, m->back_to == SCREEN_TITLE ? 1 : 1);
+        if (in->back || (in->ok && m->row == 2)) {
+            if (m->back_to == SCREEN_PAUSE) go(m, SCREEN_PAUSE, 1);
+            else pop_out(m);
+        }
+        break;
+    case SCREEN_EXIT:
+        if (in->ok) m->screen = SCREEN_QUIT;
+        else if (in->back) pop_out(m);
         break;
     case SCREEN_PAUSE:
         if (in->back || in->start || (in->ok && m->row == 0)) m->screen = SCREEN_GAME;
         else if (in->ok && m->row == 1) { m->back_to = SCREEN_PAUSE; go(m, SCREEN_OPTIONS, 0); }
-        else if (in->ok) go(m, SCREEN_TITLE, 0);
+        else if (in->ok) to_room(m);
         break;
     }
     return sfx;
@@ -116,19 +176,59 @@ static void puppet(const Surface *s, float x, float y, float k, uint32_t c, floa
     draw_disc(s, x + w * 0.6f, y - 82 * k, 13 * k, c);
 }
 
-static void backdrop(const Surface *s, const Menu *m)
+/* A cardboard box, drawn over the fighter's legs; lid 0 = open, 1 = shut. */
+static void cardboard(const Surface *s, const Camera *c, int i, float lid)
 {
-    int i;
-    for (i = 0; i < 16; i++)
-        draw_box(s, 0, s->h * i / 16, s->w, s->h * (i + 1) / 16,
-                 ((uint32_t)(10 + i * 2) << 16) | ((uint32_t)(12 + i) << 8) | (uint32_t)(30 + i * 2));
-    for (i = 0; i < 9; i++)
-        draw_disc(s, s->w * i / 8.0f, s->h * 1.08f, s->h * (0.18f + (i % 3) * 0.05f), 0x00141A30u);
-    for (i = 0; i < 70; i++) {
-        int x = (int)((i * 397u + m->frame / (2 + i % 3)) % (uint32_t)s->w);
-        int y = (int)((i * 211u + m->frame * (1 + i % 2) / 2) % (uint32_t)s->h);
-        draw_box(s, x, y, x + 3, y + 3, 0x005B6C9Cu);
+    static const char *const LABEL[NBOXES] = { "PLAY", "OPTIONS", "EXIT" };
+    float x = game_box_x[i], h = BOX_HALF + 6, top = ROOM_FLOOR - BOX_HIGH;
+    Vec a = render_point(s, c, x - h, top), b = render_point(s, c, x + h, ROOM_FLOOR);
+    int e = (int)(4 * c->zoom), px = (int)(2.3f * c->zoom), side;
+    float thick = 4.0f * c->zoom;
+
+    draw_box(s, (int)a.x, (int)a.y, (int)b.x, (int)b.y, 0x00694722u);
+    draw_box(s, (int)a.x + e, (int)a.y + e, (int)b.x - e, (int)b.y - e, 0x00B98A52u);
+    draw_box(s, (int)(a.x + b.x) / 2 - 2 * e, (int)a.y, (int)(a.x + b.x) / 2 + 2 * e,
+             (int)a.y + 3 * e, 0x00D8C08Au);
+    draw_text(s, (int)(a.x + b.x) / 2, (int)(a.y + b.y) / 2 - 2 * px, px < 1 ? 1 : px,
+              LABEL[i], 0x00FFF4DCu);
+    for (side = -1; side <= 1; side += 2) {         /* the two flaps */
+        float ang = (1.0f - lid) * 2.3f;            /* 0 = flat across the top */
+        float hx = x + side * h, ex = hx - side * cosf(ang) * h, ey = top - sinf(ang) * h;
+        Vec p = render_point(s, c, hx, top), q = render_point(s, c, ex, ey);
+        draw_line(s, p.x, p.y, q.x, q.y, thick + 1, 0x00694722u);
+        draw_line(s, p.x, p.y, q.x, q.y, thick - 1, 0x00C99A60u);
     }
+}
+
+static void room_render(const Surface *s, const Menu *m)
+{
+    Camera c = { 0.0f, 138.0f, s->h / 540.0f };
+    int i, inside = m->screen != SCREEN_ROOM &&
+                    !(m->screen == SCREEN_CLOSING && m->lid_t < LID_TIME / 2);
+    int px = s->h / 144;
+
+    render_room(s, &m->room, &c, !inside);
+    for (i = 0; i < NBOXES; i++) {
+        float lid = 0;
+        if (m->screen != SCREEN_ROOM && i == m->box)
+            lid = m->screen == SCREEN_CLOSING ? (float)m->lid_t / LID_TIME : 1.0f;
+        else if (i == m->box && m->pop_t > 20)
+            lid = (m->pop_t - 20) / 20.0f;
+        cardboard(s, &c, i, lid);
+    }
+    if (m->screen == SCREEN_ROOM || m->screen == SCREEN_CLOSING) {
+        draw_text(s, s->w / 2, s->h / 9, s->h / 55, "STICK ARENA", 0x00FF5C57u);
+        draw_text(s, s->w / 2, s->h * 29 / 100, px, "PS3 EDITION", 0x00FFD83Du);
+        draw_text(s, s->w / 2, s->h * 91 / 100, px / 2 + 1,
+                  "MOVE AND JUMP INTO A BOX", 0x00D8D0E8u);
+    }
+}
+
+static void panel(const Surface *s)
+{
+    int x0 = s->w / 6, x1 = s->w - x0, y0 = s->h / 40, y1 = s->h - y0, e = s->h / 120;
+    draw_box(s, x0 - e, y0, x1 + e, y1, 0x00B98A52u);
+    draw_box(s, x0, y0 + e, x1, y1 - e, 0x00181422u);
 }
 
 void menu_render(const Surface *s, const Menu *m, const Game *g)
@@ -138,19 +238,12 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
     (void)g;
 
     if (m->screen == SCREEN_GAME) return;
-    if (m->screen != SCREEN_PAUSE) backdrop(s, m);
+    if (m->screen != SCREEN_PAUSE && !(m->screen == SCREEN_OPTIONS && m->back_to == SCREEN_PAUSE))
+        room_render(s, m);
+    if (m->screen == SCREEN_ROOM || m->screen == SCREEN_CLOSING) return;
 
-    if (m->screen == SCREEN_TITLE) {
-        draw_text(s, s->w / 2, s->h / 8, s->h / 55, "STICK ARENA", 0x00FF5C57u);
-        draw_text(s, s->w / 2, s->h * 30 / 100, px, "PS3 EDITION", 0x00FFD83Du);
-        item(s, m, 0, s->h / 2, "PLAY");
-        item(s, m, 1, s->h / 2 + gap, "OPTIONS");
-        item(s, m, 2, s->h / 2 + gap * 2, "EXIT");
-        for (i = 0; i < 4; i++)
-            puppet(s, s->w * (i < 2 ? 0.10f + i * 0.11f : 0.79f + (i - 2) * 0.11f),
-                   s->h * 0.82f - fabsf(sinf(m->frame * 0.05f + i * 1.3f)) * 90 * k,
-                   1.2f * k, game_colors[m->color[i]], m->frame * 0.1f + i);
-    } else if (m->screen == SCREEN_LOBBY) {
+    if (m->screen == SCREEN_LOBBY) {
+        panel(s);
         draw_text(s, s->w / 2, s->h / 16, px * 2, "GET READY", 0x00FFD83Du);
         for (i = 0; i < m->fighters; i++) {
             float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.17f;
@@ -175,7 +268,13 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
             }
             item(s, m, L_READY, y + h * 5 + px * 2, "READY!");
         }
+    } else if (m->screen == SCREEN_EXIT) {
+        panel(s);
+        draw_text(s, s->w / 2, s->h * 35 / 100, px * 2, "EXIT GAME?", 0x00FFD83Du);
+        draw_text(s, s->w / 2, s->h * 55 / 100, px, "CROSS: YES", 0x00FFFFFFu);
+        draw_text(s, s->w / 2, s->h * 66 / 100, px, "CIRCLE: NO", 0x00FFFFFFu);
     } else if (m->screen == SCREEN_OPTIONS) {
+        panel(s);
         draw_text(s, s->w / 2, s->h / 12, px * 2, "OPTIONS", 0x00FFD83Du);
         item(s, m, 0, s->h / 4, m->music ? "MUSIC: ON" : "MUSIC: OFF");
         item(s, m, 1, s->h / 4 + gap, m->sfx ? "SOUNDS: ON" : "SOUNDS: OFF");
@@ -184,7 +283,7 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
             static const char *const HELP[] = {
                 "CROSS / L1: JUMP", "SQUARE / R1: PUNCH OR SHOOT", "CIRCLE: KICK",
                 "TRIANGLE: THROW WEAPON", "DOWN / L2: DUCK - TUCK LEGS IN AIR",
-                "RIGHT STICK: AIM", "START: PAUSE   SELECT: NEXT STAGE",
+                "RIGHT STICK: AIM", "START: PAUSE   CIRCLE: LEAVE A BOX",
             };
             for (i = 0; i < 7; i++)
                 draw_text(s, s->w / 2, s->h * 57 / 100 + i * s->h / 18, px / 2 + 1,

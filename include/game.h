@@ -15,6 +15,10 @@
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   16
+#define PS          0.75f           /* fighter size: small on a big stage */
+#define STAGE_ROOM  NSTAGES         /* the menu room, never in the rotation */
+#define SLIDE       30              /* frames for a stage to slide in or out */
+#define WIN_HOLD    120             /* winner word stays this long */
 
 enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
@@ -23,8 +27,7 @@ enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE };
 enum { STAGE_ICE, STAGE_CRATES, STAGE_CHAINS, STAGE_FACTORY, STAGE_PIT, STAGE_ARENA, STAGE_RAIN, STAGE_LAVA, NSTAGES };
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
-       SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512,
-       SFX_HURT = 1024, SFX_DIE = 2048 };
+       SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512 };
 
 typedef struct { float x, y; } Vec;
 /* hp <= 0: the block is gone. flash: frames to draw it bright after damage. */
@@ -87,6 +90,8 @@ typedef struct {
     int round_t;                    /* frames this round has lasted */
     int count;                      /* frames left in the 3-2-1 countdown */
     int fighters;                   /* 2..4 take part */
+    int praise;                     /* which winner word */
+    struct { float x, y, dx, dy; uint32_t color; int t, fell; } splat[NPLAYERS];
     int color[NPLAYERS];            /* index into game_colors */
     int laser_t; float laser_x;     /* crate stage only */
     float shake;
@@ -97,6 +102,14 @@ typedef struct {
 #define NCOLORS 8
 extern const uint32_t game_colors[NCOLORS];
 void game_init(Game *g);
+/* The menu room: one fighter, three cardboard boxes, nothing that hurts. */
+#define NBOXES      3
+#define BOX_HALF    50.0f
+#define BOX_HIGH    62.0f
+#define ROOM_FLOOR  300.0f
+extern const float game_box_x[NBOXES];
+void game_room_init(Game *g, int color);
+void game_room_update(Game *g, const Input *in);
 /* A fresh match: scores cleared, first stage. */
 void game_start(Game *g, int fighters, const int color[NPLAYERS]);
 void game_next_round(Game *g);

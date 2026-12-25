@@ -148,7 +148,7 @@ static void read_pads(Input in[NPLAYERS], Game *game)
             const padData data = pads[i];
             last[i].human = 1;
             if (data.len > 0) {
-                if (data.BTN_SELECT && !select_held)
+                if (game && data.BTN_SELECT && !select_held)
                     game_next_round(game);          /* skip to the next stage */
                 if (i == 0) select_held = data.BTN_SELECT;
                 float m = stick(data.ANA_L_H);
@@ -207,10 +207,10 @@ int main(void)
 
             poll_pads();
             read_menu(&mi);
-            sfx = menu_update(&menu, &mi, &game);
+            read_pads(in, was == SCREEN_GAME ? &game : NULL);
+            sfx = menu_update(&menu, &mi, &in[0], &game);
             if (menu.screen == SCREEN_QUIT) break;
             if (menu.screen == SCREEN_GAME && was == SCREEN_GAME) {
-                read_pads(in, &game);
                 game_update(&game, in, w, h);
                 sfx |= game.sfx;
             }

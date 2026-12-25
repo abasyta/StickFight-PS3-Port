@@ -7,9 +7,9 @@
 #define JUMP_SPEED  16.4f
 #define MAX_FALL    22.0f
 #define HARD_FALL   20.0f   /* landing faster than this knocks you down */
-#define HALF_W      16.0f
+#define HALF_W      (16.0f * PS)
 #define AIR_RECOVER 18      /* frames of tumbling before you can act again */
-#define BODY_H      100.0f
+#define BODY_H      (100.0f * PS)
 
 static const struct { int a, b; float len; } BONES[] = {
     { P_HEAD,  P_CHEST,   20 }, { P_CHEST,   P_HIP,     34 },
@@ -228,7 +228,8 @@ static void new_round(Game *g)
     g->lava = 640.0f;
     g->over_t = 0;
     g->round_t = 0;
-    g->count = 3 * COUNT_STEP;
+    g->count = 3 * COUNT_STEP + SLIDE;
+    memset(g->splat, 0, sizeof(g->splat));
     g->winner = -1;
     g->round++;
 }
@@ -401,8 +402,7 @@ static void update_world(Game *g)
 
 /* ------------------------------------------------------------------ body */
 
-/* Where the muscles try to put the joints. */
-void game_pose(const Player *pl, Vec o[NPOINTS])
+static void pose_full(const Player *pl, Vec o[NPOINTS])
 {
     float x = pl->x, y = pl->y, d = (float)pl->dir;
     float s = sinf(pl->walk), c = cosf(pl->walk);
@@ -489,6 +489,17 @@ void game_pose(const Player *pl, Vec o[NPOINTS])
     }
 }
 
+/* Where the muscles try to put the joints. */
+void game_pose(const Player *pl, Vec o[NPOINTS])
+{
+    int i;
+    pose_full(pl, o);
+    for (i = 0; i < NPOINTS; i++) {
+        o[i].x = pl->x + (o[i].x - pl->x) * PS;
+        o[i].y = pl->y + (o[i].y - pl->y) * PS;
+    }
+}
+
 static void keep_bones(Player *pl, float stiffness)
 {
     int i;
@@ -497,7 +508,7 @@ static void keep_bones(Player *pl, float stiffness)
         float dx = b->x - a->x, dy = b->y - a->y;
         float d = sqrtf(dx * dx + dy * dy), k;
         if (d < 0.001f) continue;
-        k = (d - BONES[i].len) / d * 0.5f * stiffness;
+        k = (d - BONES[i].len * PS) / d * 0.5f * stiffness;
         a->x += dx * k; a->y += dy * k;
         b->x -= dx * k; b->y -= dy * k;
     }
@@ -670,7 +681,7 @@ static void update_ragdoll(Game *g, Player *pl)
     under = game_floor_below(g, pl->x, pl->y - 2);
     if (pl->rag_t > AIR_RECOVER && under - pl->y > 70) {
         /* still in the air: take control back and keep the momentum */
-        pl->y += 46;
+        pl->y += 46 * PS;
         pl->grounded = 0;
         pl->air_punched = 0;
         pl->ragdoll = 0;
@@ -684,7 +695,7 @@ static void update_ragdoll(Game *g, Player *pl)
         pl->grounded = 1;
     } else if (pl->rag_t > 120) {
         /* snagged or still flying: recover and let normal physics take over */
-        float feet = pl->y + 46, top = game_floor_below(g, pl->x, pl->y - 30);
+        float feet = pl->y + 46 * PS, top = game_floor_below(g, pl->x, pl->y - 30);
         pl->y = top < feet ? top : feet;
         pl->grounded = 0;
     } else {
@@ -724,7 +735,7 @@ static void try_grab(Game *g, Player *pl)
             pl->hang_x = ex;
             pl->dir = -side;
             pl->x = ex + side * HALF_W;
-            pl->y = b->y + 84;
+            pl->y = b->y + 84 * PS;
             pl->vx = pl->vy = 0;
             pl->air_punched = 0;
             g->sfx |= SFX_PICKUP;
@@ -741,7 +752,7 @@ static void update_hang(Game *g, Player *pl, const Input *in)
     pl->walk += 0.08f;
     pl->hang_x += b->dx;
     pl->x += b->dx;
-    pl->y = b->y + 84;
+    pl->y = b->y + 84 * PS;
     if ((in->jump && (!pl->prev_jump || pl->hang_t < 172)) ||
         pl->hang_t < 160) {                         /* haul up and hop */
         pl->hang = 0;
@@ -965,6 +976,16 @@ static void update_walking(Game *g, Player *pl, const Input *in)
 
 /* ---------------------------------------------------------------- combat */
 
+static void splat(Game *g, int who, float x, float y, float dx, float dy, int fell)
+{
+    float len = sqrtf(dx * dx + dy * dy) + 0.01f;
+    g->splat[who].x = x; g->splat[who].y = y;
+    g->splat[who].dx = dx / len; g->splat[who].dy = dy / len;
+    g->splat[who].color = g->pl[who].color;
+    g->splat[who].fell = fell;
+    g->splat[who].t = 1;
+}
+
 static void damage(Game *g, int victim, int dmg, float ix, float iy)
 {
     Player *b = &g->pl[victim];
@@ -977,7 +998,7 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
     b->dash_t = 0;
     b->hang = 0;
     b->hang_cd = 20;
-    g->sfx |= SFX_PUNCH | (dmg >= 12 && b->hp > 0 ? SFX_HURT : 0);
+    g->sfx |= SFX_PUNCH;
     lose_weapon(g, b, ix * 0.4f);
     if (!b->ragdoll)
         knock_down(b, ix, iy);
@@ -986,7 +1007,7 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
     if (b->hp <= 0) {
         b->hp = 0;
         b->dead = 1;
-        g->sfx |= SFX_DIE;
+        splat(g, victim, b->p[P_CHEST].x, b->p[P_CHEST].y, ix, iy - 6, 0);
         shove_body(b, ix * 0.6f, iy * 0.6f - 3);
         burst(g, b->x, b->y - 60, b->color, 46, 11.0f);
         emit(g, FX_SPARK, b->x, b->y - 60, b->color, 18, 16.0f, 3.5f, 18);
@@ -1006,7 +1027,7 @@ static int body_hit(const Player *pl, float x, float y, float r)
     int i;
     for (i = 0; i < 5; i++) {
         float dx = x - pl->p[pts[i]].x, dy = y - pl->p[pts[i]].y;
-        float rr = r + (i == 0 ? 14 : i < 3 ? 17 : 9);
+        float rr = r + (i == 0 ? 14 : i < 3 ? 17 : 9) * PS;
         if (dx * dx + dy * dy < rr * rr) return 1;
     }
     return 0;
@@ -1022,12 +1043,12 @@ static void check_punches(Game *g)
         float fx, fy;
         if (a->ragdoll || a->dead || a->has_hit || (!punching && a->dash_t == 0))
             continue;
-        if (a->dash_t > 0) { fx = a->x + a->ax * 50; fy = a->y - 46 + a->ay * 50; }
-        else               { fx = a->x + a->ax * 58; fy = a->y - 80 + a->ay * 58; }
+        if (a->dash_t > 0) { fx = a->x + a->ax * 50 * PS; fy = a->y - (46 - a->ay * 50) * PS; }
+        else               { fx = a->x + a->ax * 58 * PS; fy = a->y - (80 - a->ay * 58) * PS; }
         for (j = 0; j < NPLAYERS && !a->has_hit; j++) {
             Player *b = &g->pl[j];
             if (i == j) continue;
-            if (!body_hit(b, fx, fy, 22) && !body_hit(b, (fx + a->x) / 2, (fy + a->y - 70) / 2, 16))
+            if (!body_hit(b, fx, fy, 22) && !body_hit(b, (fx + a->x) / 2, (fy + a->y - 70 * PS) / 2, 16))
                 continue;
             a->has_hit = 1;
             impact(g, fx, fy, b->color);
@@ -1118,9 +1139,9 @@ static void fire(Game *g, int who)
     int w = pl->weapon;
     int rocket = w == W_ROCKET;
     int shots = w == W_SHOTGUN ? 6 : 1, i, k;
-    float h = pl->duck && pl->grounded ? 42.0f : 80.0f;
-    float sx = pl->x + pl->ax * 30, sy = pl->y - h + pl->ay * 30;
-    float mx = pl->x + pl->ax * 62, my = pl->y - h - 2 + pl->ay * 62;
+    float h = (pl->duck && pl->grounded ? 42.0f : 80.0f) * PS;
+    float sx = pl->x + pl->ax * 30 * PS, sy = pl->y - h + pl->ay * 30 * PS;
+    float mx = pl->x + pl->ax * 62 * PS, my = pl->y - h - 2 + pl->ay * 62 * PS;
     float speed = rocket ? 13.0f : w == W_GRENADE ? 14.0f : w == W_SNAKE ? 12.0f : 26.0f;
 
     for (k = 0; k < shots; k++) {
@@ -1281,17 +1302,15 @@ static void update_drops(Game *g)
     int i, j, k;
 
     if (--g->drop_timer <= 0) {
-        static const int TABLE[12] = {
-            W_PISTOL, W_PISTOL, W_PISTOL, W_SHOTGUN, W_SHOTGUN, W_SMG,
-            W_SMG, W_SMG, W_ROCKET, W_GRENADE, W_GRENADE, W_SNAKE
-        };
-        int type = TABLE[game_rand(g, 12)];
-        int n = game_rand(g, 6) == 0 ? 3 : 1;          /* sometimes it rains */
-        for (i = 0; i < n; i++)
+        /* any weapon with any other: strong and weak land together */
+        int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
+        for (i = 0; i < n; i++) {
+            int type = W_PISTOL + game_rand(g, NWEAPONS - 1);
             add_drop(g, type, AMMO[type],
                      (float)(game_rand(g, g->stage == STAGE_PIT ? 480 : 900) -
-                             (g->stage == STAGE_PIT ? 240 : 450)), -560.0f - i * 90, 0, 3);
-        g->drop_timer = 190 + game_rand(g, 120);
+                             (g->stage == STAGE_PIT ? 240 : 450)), -560.0f - game_rand(g, 220), 0, 3);
+        }
+        g->drop_timer = 110 + game_rand(g, 240);
     }
 
     for (i = 0; i < MAX_DROPS; i++) {
@@ -1552,13 +1571,59 @@ static void update_camera(Game *g, int sw, int sh)
         y0 = fminf(y0, y); y1 = fmaxf(y1, y);
     }
     if (x0 > x1) return;
-    zx = sw / (x1 - x0 + 520);
-    zy = sh / (y1 - y0 + 420);
-    tz = clampf(zx < zy ? zx : zy, 0.6f * base, 1.35f * base);
+    zx = sw / (x1 - x0 + 620);
+    zy = sh / (y1 - y0 + 480);
+    tz = clampf(zx < zy ? zx : zy, 0.6f * base, 1.05f * base);
 
     g->cam.x += ((x0 + x1) * 0.5f - g->cam.x) * 0.08f;
     g->cam.y += ((y0 + y1) * 0.5f - 60 - g->cam.y) * 0.08f;
     g->cam.zoom += (tz - g->cam.zoom) * 0.06f;
+}
+
+const float game_box_x[NBOXES] = { -150.0f, 70.0f, 290.0f };
+
+void game_room_init(Game *g, int color)
+{
+    int i, k;
+    Player *pl = &g->pl[0];
+
+    memset(g, 0, sizeof(*g));
+    g->seed = 0x51F15EEDu;
+    g->stage = STAGE_ROOM;
+    g->fighters = 1;
+    g->color[0] = color;
+    add_block(g, -520, ROOM_FLOOR, 1040, 200, 0, 99999);
+    add_block(g, -520, -600, 40, 900, 0, 99999);
+    add_block(g, 480, -600, 40, 900, 0, 99999);
+    for (i = 0; i < NBOXES; i++)                    /* two thick walls each */
+        for (k = -1; k <= 1; k += 2)
+            add_block(g, game_box_x[i] + k * BOX_HALF - 6, ROOM_FLOOR - BOX_HIGH,
+                      12, BOX_HIGH, 0, 99999);
+    for (i = 1; i < NPLAYERS; i++)
+        g->pl[i].out = g->pl[i].dead = 1;
+    pl->color = game_colors[color];
+    pl->human = 1;
+    pl->x = -360; pl->y = ROOM_FLOOR;
+    pl->dir = 1; pl->ax = 1;
+    pl->hp = 100; pl->grounded = 1;
+    pl->on_block = pl->on_crate = -1;
+    game_pose(pl, pl->p);
+    for (k = 0; k < NPOINTS; k++) pl->old[k] = pl->p[k];
+    for (k = 0; k < SCARF; k++) pl->scarf[k] = pl->scarf_old[k] = pl->p[P_CHEST];
+}
+
+void game_room_update(Game *g, const Input *in)
+{
+    Player *pl = &g->pl[0];
+    g->frame++;
+    g->sfx = 0;
+    if (pl->ragdoll) update_ragdoll(g, pl);
+    else update_walking(g, pl, in);
+    update_scarf(g, pl);
+    update_parts(g);
+    pl->prev_jump = in->jump;
+    pl->prev_attack = in->attack;
+    pl->prev_dash = in->dash;
 }
 
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
@@ -1567,7 +1632,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     g->frame++;
     g->sfx = 0;
     if (g->count > 0) {             /* 3, 2, 1: nobody moves yet */
-        if (g->count % COUNT_STEP == 0) g->sfx |= SFX_BEEP;
+        if (g->count <= 3 * COUNT_STEP && g->count % COUNT_STEP == 0) g->sfx |= SFX_BEEP;
         g->count--;
         for (i = 0; i < NPLAYERS; i++) {
             g->pl[i].human = in[i].human;
@@ -1575,6 +1640,13 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             g->pl[i].prev_attack = in[i].attack;
         }
         update_camera(g, screen_w, screen_h);
+        return;
+    }
+    for (i = 0; i < NPLAYERS; i++)
+        if (g->splat[i].t > 0 && g->splat[i].t < 1000) g->splat[i].t++;
+    if (g->over_t > WIN_HOLD) {     /* the old stage leaves */
+        if (++g->over_t > WIN_HOLD + SLIDE) new_round(g);
+        else update_parts(g);
         return;
     }
     g->round_t++;
@@ -1605,7 +1677,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
                 fire(g, i);
             if (cur.toss && !pl->prev_toss && pl->weapon != W_NONE) {
                 add_drop(g, pl->weapon, pl->ammo, pl->x + pl->ax * 30,
-                         pl->y - 80 + pl->ay * 30, pl->ax * 17, pl->ay * 17 - 3);
+                         pl->y - (80 - pl->ay * 30) * PS, pl->ax * 17, pl->ay * 17 - 3);
                 for (j = 0; j < MAX_DROPS; j++)
                     if (g->drop[j].type != W_NONE && g->drop[j].age == 0 && !g->drop[j].hot) {
                         g->drop[j].hot = 40;
@@ -1650,7 +1722,8 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             pl->dead = 1;
             pl->hp = 0;
             pl->ragdoll = 1;
-            g->sfx |= SFX_DIE;
+            splat(g, i, pl->x, KILL_Y, -pl->x * 0.02f, -16, 1);
+            g->sfx |= SFX_SMASH;
             g->shake = 12;
         }
         if (!pl->dead) { alive++; last = i; }
@@ -1660,10 +1733,10 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
         if (g->over_t == 0) {
             g->winner = last;
             if (last >= 0) g->pl[last].score++;
+            g->praise = game_rand(g, 4);
             g->sfx |= SFX_WIN;
         }
-        if (++g->over_t > 120)
-            new_round(g);
+        g->over_t++;
     }
     update_camera(g, screen_w, screen_h);
 }

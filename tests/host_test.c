@@ -158,7 +158,7 @@ int main(int argc, char **argv)
     all_human();                                /* nobody dies just by spawning */
     for (f = 1; f < 40; f++) {
         for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
-        run(200);
+        run(260);
         assert(g.over_t == 0);
         g.drop_timer = 1000000;
         g.count = 0;
@@ -169,45 +169,75 @@ int main(int argc, char **argv)
         }
     }
 
-    {                                           /* menus lead into a match */
+    {                                           /* the menu room leads into a match */
         static Menu m;
-        MenuInput press, ok = { .ok = 1 }, down = { .down = 1 }, start = { .start = 1 };
+        MenuInput none, press, ok = { .ok = 1 }, down = { .down = 1 }, start = { .start = 1 },
+                  back = { .back = 1 };
+        Input play = { 0 };
         Surface s = { malloc(W * H * 4), W, H };
-        int step;
+        int step, box;
+        memset(&none, 0, sizeof(none));
+        play.human = 1;
         menu_init(&m);
-        menu_render(&s, &m, &g);
-        menu_update(&m, &ok, &g);                       /* PLAY */
-        assert(m.screen == SCREEN_LOBBY);
+        assert(m.screen == SCREEN_ROOM);
+        for (box = 0; box < NBOXES; box++) {        /* run, jump, drop in */
+            menu_init(&m);
+            for (step = 0; step < 600 && m.screen == SCREEN_ROOM; step++) {
+                const Player *pl = &m.room.pl[0];
+                float aim = game_box_x[box] - pl->x - pl->vx * 9;
+                play.move = aim > 8 ? 1.0f : aim < -8 ? -1.0f : 0.0f;
+                play.jump = pl->grounded ? !play.jump && step % 40 < 20 : 1;
+                menu_update(&m, &none, &play, &g);
+                menu_render(&s, &m, &g);
+            }
+            assert(m.screen == SCREEN_CLOSING && m.box == box);
+            memset(&play, 0, sizeof(play));
+            play.human = 1;
+            for (step = 0; step < LID_TIME; step++) menu_update(&m, &none, &play, &g);
+            assert(m.screen == (box == BOX_PLAY ? SCREEN_LOBBY :
+                                box == BOX_OPTIONS ? SCREEN_OPTIONS : SCREEN_EXIT));
+            menu_update(&m, &back, &play, &g);      /* circle: hop out again */
+            for (step = 0; step < 150; step++) menu_update(&m, &none, &play, &g);
+            assert(m.screen == SCREEN_ROOM);
+        }
+        m.box = BOX_PLAY; m.screen = SCREEN_LOBBY; m.row = 5;
         for (step = 0; step < 12; step++) {             /* walk every row */
-            menu_update(&m, &down, &g);
+            menu_update(&m, &down, &play, &g);
             menu_render(&s, &m, &g);
         }
         memset(&press, 0, sizeof(press));
         press.right = 1;
         for (step = 0; step < 20; step++) {             /* colours stay unique */
-            menu_update(&m, &press, &g);
+            menu_update(&m, &press, &play, &g);
             for (i = 0; i < NPLAYERS; i++)
                 for (k = i + 1; k < NPLAYERS; k++) assert(m.color[i] != m.color[k]);
         }
         m.fighters = 2;
-        menu_update(&m, &start, &g);
+        menu_update(&m, &start, &play, &g);
         assert(m.screen == SCREEN_GAME && g.fighters == 2 && g.pl[3].out);
         memset(in, 0, sizeof(in));
         run(3000);
         assert(g.pl[2].score == 0 && g.pl[3].score == 0 && g.round > 1);
-        menu_update(&m, &start, &g);
+        menu_update(&m, &start, &play, &g);
         assert(m.screen == SCREEN_PAUSE);
         render_game(&s, &g);
         menu_render(&s, &m, &g);
+        m.row = 2;
+        menu_update(&m, &ok, &play, &g);
+        assert(m.screen == SCREEN_ROOM);
         free(s.px);
         if (dir) {                                      /* pictures of the menus */
+            static const int SHOT[] = { SCREEN_ROOM, SCREEN_CLOSING, SCREEN_LOBBY, SCREEN_OPTIONS };
             int n;
-            for (n = SCREEN_TITLE; n <= SCREEN_OPTIONS; n++) {
+            for (n = 0; n < 4; n++) {
                 char path[512];
                 Surface v = { malloc(W * H * 4), W, H };
                 FILE *out;
                 int q;
-                m.screen = n; m.row = n == SCREEN_LOBBY ? 5 : 0; m.fighters = 4;
+                menu_init(&m);
+                if (n == 0) { m.room.pl[0].x = -270; game_pose(&m.room.pl[0], m.room.pl[0].p); }
+                m.screen = SHOT[n]; m.row = n == 2 ? 5 : 0;
+                m.lid_t = 12; m.box = n == 3 ? BOX_OPTIONS : BOX_PLAY;
                 menu_render(&v, &m, &g);
                 snprintf(path, sizeof(path), "%s/0_menu%d.ppm", dir, n);
                 out = fopen(path, "wb");

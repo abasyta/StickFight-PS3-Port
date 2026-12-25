@@ -6,6 +6,8 @@
 typedef struct { uint32_t *px; int w, h; } Surface;
 
 void render_game(const Surface *s, const Game *g);
+void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player);
+Vec render_point(const Surface *s, const Camera *cam, float x, float y);
 
 /* Small drawing kit shared with the menus. */
 void draw_box(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c);

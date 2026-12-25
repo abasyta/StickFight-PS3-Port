@@ -46,39 +46,17 @@ def drive(s, k):
 def burst(sec, decay, tone):
     return lowpass(synth(sec, lambda t, x: noise() * math.exp(-decay * x)), tone)
 
-def voice(sec, f0, f1, decay, vowel=(700, 1100)):
-    """A man's grunt: a buzzing throat shaped by two mouth resonances."""
-    ph, src = 0.0, []
-    for i in range(int(sec * R)):
-        x = i / (sec * R)
-        ph += (f0 + (f1 - f0) * x) * (1 + .04 * noise()) / R
-        env = min(1, x * 25) * math.exp(-decay * x)
-        src.append(((2 * (ph % 1) - 1) + .35 * noise()) * env)
-    out = [0.0] * len(src)
-    for fc in vowel:
-        r = 1 - math.pi * 130 / R
-        c = 2 * r * math.cos(2 * math.pi * fc / R)
-        y1 = y2 = 0.0
-        for i, v in enumerate(src):
-            y = v * (1 - r) + c * y1 - r * r * y2
-            out[i] += y
-            y1, y2 = y, y1
-    peak = max(abs(v) for v in out)
-    return [v / peak for v in out]
-
 os.makedirs(OUT, exist_ok=True)
 save('shot',    drive(mix(burst(.22, 11, .7), sweep(.16, 190, 45, 4)), 2.6))
 save('shotgun', drive(mix(burst(.6, 7, .35), sweep(.45, 110, 30, 3), burst(.05, 3, 1)), 3.0))
 save('punch',   drive(mix(burst(.09, 9, .12), sweep(.18, 130, 42, 4), [v * .5 for v in burst(.03, 4, .8)]), 2.4))
-save('jump',    [v * .5 for v in mix(burst(.12, 5, .08), voice(.11, 130, 170, 3, (450, 900)))])
+save('jump',    [v * .5 for v in burst(.12, 5, .08)])
 save('smash',   drive(mix(synth(.55, lambda t, x: noise() * math.exp(-6 * x) * (1 if int(t * 38) % 3 else .2)), sweep(.3, 95, 35, 3)), 1.8))
 save('boom',    drive(mix(burst(1.3, 4.5, .07), sweep(1.0, 70, 22, 2.5), burst(.18, 4, .5)), 3.5))
 save('pickup',  mix(burst(.04, 6, .9), sweep(.05, 320, 180, 3)) + [0.0] * 900 + mix(burst(.07, 7, .6), sweep(.09, 210, 120, 4)))
 drum = drive(mix(sweep(.28, 120, 48, 4), burst(.06, 6, .3)), 2.0)
 save('beep',    drum)
 save('win',     drum + drum + mix(drum, burst(.9, 4, .25), sweep(.9, 75, 40, 2)))
-save('hurt',    drive(voice(.24, 170, 95, 2.5), 2.2))
-save('die',     drive(voice(.75, 230, 70, 2.0, (800, 1250)), 2.5))
 save('zap',     drive(mix(sweep(.45, 620, 55, 1.5, True), synth(.45, lambda t, x: noise() * .6 * (1 - x))), 1.6))
 
 # Music: an original 16-bar fight loop: heavy drums and a gritty bass riff.
