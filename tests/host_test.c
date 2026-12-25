@@ -6,6 +6,7 @@
 #include <string.h>
 #include "game.h"
 #include "render.h"
+#include "menu.h"
 
 #define W 1280
 #define H 720
@@ -167,6 +168,67 @@ int main(int argc, char **argv)
             assert(!g.pl[i].dead);
         }
     }
+
+    {                                           /* menus lead into a match */
+        static Menu m;
+        MenuInput press, ok = { .ok = 1 }, down = { .down = 1 }, start = { .start = 1 };
+        Surface s = { malloc(W * H * 4), W, H };
+        int step;
+        menu_init(&m);
+        menu_render(&s, &m, &g);
+        menu_update(&m, &ok, &g);                       /* PLAY */
+        assert(m.screen == SCREEN_LOBBY);
+        for (step = 0; step < 12; step++) {             /* walk every row */
+            menu_update(&m, &down, &g);
+            menu_render(&s, &m, &g);
+        }
+        memset(&press, 0, sizeof(press));
+        press.right = 1;
+        for (step = 0; step < 20; step++) {             /* colours stay unique */
+            menu_update(&m, &press, &g);
+            for (i = 0; i < NPLAYERS; i++)
+                for (k = i + 1; k < NPLAYERS; k++) assert(m.color[i] != m.color[k]);
+        }
+        m.fighters = 2;
+        menu_update(&m, &start, &g);
+        assert(m.screen == SCREEN_GAME && g.fighters == 2 && g.pl[3].out);
+        memset(in, 0, sizeof(in));
+        run(3000);
+        assert(g.pl[2].score == 0 && g.pl[3].score == 0 && g.round > 1);
+        menu_update(&m, &start, &g);
+        assert(m.screen == SCREEN_PAUSE);
+        render_game(&s, &g);
+        menu_render(&s, &m, &g);
+        free(s.px);
+        if (dir) {                                      /* pictures of the menus */
+            int n;
+            for (n = SCREEN_TITLE; n <= SCREEN_OPTIONS; n++) {
+                char path[512];
+                Surface v = { malloc(W * H * 4), W, H };
+                FILE *out;
+                int q;
+                m.screen = n; m.row = n == SCREEN_LOBBY ? 5 : 0; m.fighters = 4;
+                menu_render(&v, &m, &g);
+                snprintf(path, sizeof(path), "%s/0_menu%d.ppm", dir, n);
+                out = fopen(path, "wb");
+                fprintf(out, "P6 %d %d 255\n", W, H);
+                for (q = 0; q < W * H; q++) {
+                    fputc(v.px[q] >> 16 & 255, out);
+                    fputc(v.px[q] >> 8 & 255, out);
+                    fputc(v.px[q] & 255, out);
+                }
+                fclose(out);
+                free(v.px);
+            }
+        }
+    }
+
+    all_human();                                /* ducking lets bullets pass */
+    teleport(2, -100, 300); teleport(3, 150, 300);
+    g.pl[2].weapon = W_PISTOL; g.pl[2].ammo = 7;
+    in[3].down = 1; run(30);
+    in[2].ax = 1; in[2].attack = 1; run(1); in[2].attack = 0; run(20);
+    assert(g.pl[3].hp == 100);
 
     memset(in, 0, sizeof(in));                  /* four bots, long soak */
     game_init(&g);

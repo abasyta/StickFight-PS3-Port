@@ -15,6 +15,9 @@
 #include "pickup_bin.h"
 #include "win_bin.h"
 #include "zap_bin.h"
+#include "beep_bin.h"
+#include "hurt_bin.h"
+#include "die_bin.h"
 
 #define VOICES 12
 #define LEAD    9          /* blocks kept ahead of the hardware */
@@ -25,7 +28,8 @@ typedef struct { const s16 *data; u32 len, pos; float vol; } Voice;
 static Voice voice[VOICES], music;
 static u32 port, next_block;
 static audioPortConfig cfg;
-static int ready;
+static int ready, sfx_on = 1;
+static float music_vol = 0.35f;
 
 void audio_start(void)
 {
@@ -68,12 +72,19 @@ static float next_sample(Voice *v, int loop)
     return s * v->vol;
 }
 
+void audio_set(int music_on, int effects_on)
+{
+    music.vol = music_on ? music_vol : 0.0f;
+    sfx_on = effects_on;
+}
+
 void audio_update(unsigned int m)
 {
     u64 reading;
     float *ring;
 
     if (!ready) return;
+    if (!sfx_on) m = 0;
     if (m & SFX_SHOT)    play(shot_bin, shot_bin_size, 0.55f);
     if (m & SFX_SHOTGUN) play(shotgun_bin, shotgun_bin_size, 0.8f);
     if (m & SFX_PUNCH)   play(punch_bin, punch_bin_size, 0.8f);
@@ -83,7 +94,9 @@ void audio_update(unsigned int m)
     if (m & SFX_PICKUP)  play(pickup_bin, pickup_bin_size, 0.4f);
     if (m & SFX_WIN)     play(win_bin, win_bin_size, 0.5f);
     if (m & SFX_ZAP)     play(zap_bin, zap_bin_size, 0.6f);
-    if (m & SFX_BEEP)    play(jump_bin, jump_bin_size, 0.8f);
+    if (m & SFX_BEEP)    play(beep_bin, beep_bin_size, 0.8f);
+    if (m & SFX_HURT)    play(hurt_bin, hurt_bin_size, 0.55f);
+    if (m & SFX_DIE)     play(die_bin, die_bin_size, 0.8f);
 
     reading = *(volatile u64 *)(u64)cfg.readIndex;
     ring = (float *)(u64)cfg.audioDataStart;

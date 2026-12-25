@@ -101,15 +101,49 @@ static void soft_disc(const Surface *s, float cx, float cy, float rad,
 
 /* 5x7 pixel letters, only the ones the game prints. */
 static const struct { char ch; unsigned char row[7]; } FONT[] = {
-    { 'B', { 30, 17, 17, 30, 17, 17, 30 } }, { 'I', { 14, 4, 4, 4, 4, 4, 14 } },
-    { 'N', { 17, 25, 21, 19, 17, 17, 17 } }, { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
-    { 'P', { 30, 17, 17, 30, 16, 16, 16 } }, { 'S', { 15, 16, 16, 14, 1, 1, 30 } },
-    { 'T', { 31, 4, 4, 4, 4, 4, 4 } },       { 'W', { 17, 17, 17, 21, 21, 21, 10 } },
-    { '1', { 4, 12, 4, 4, 4, 4, 14 } },      { '2', { 14, 17, 1, 2, 4, 8, 31 } },
-    { '3', { 30, 1, 1, 14, 1, 1, 30 } },     { '4', { 2, 6, 10, 18, 31, 2, 2 } },
-    { '!', { 4, 4, 4, 4, 4, 0, 4 } },
-    { 'F', { 31, 16, 16, 30, 16, 16, 16 } }, { 'G', { 14, 17, 16, 23, 17, 17, 15 } },
+    { 'A', { 14, 17, 17, 31, 17, 17, 17 } },
+    { 'B', { 30, 17, 17, 30, 17, 17, 30 } },
+    { 'C', { 14, 17, 16, 16, 16, 17, 14 } },
+    { 'D', { 30, 17, 17, 17, 17, 17, 30 } },
+    { 'E', { 31, 16, 16, 30, 16, 16, 31 } },
+    { 'F', { 31, 16, 16, 30, 16, 16, 16 } },
+    { 'G', { 14, 17, 16, 23, 17, 17, 15 } },
     { 'H', { 17, 17, 17, 31, 17, 17, 17 } },
+    { 'I', { 14, 4, 4, 4, 4, 4, 14 } },
+    { 'J', { 7, 2, 2, 2, 2, 18, 12 } },
+    { 'K', { 17, 18, 20, 24, 20, 18, 17 } },
+    { 'L', { 16, 16, 16, 16, 16, 16, 31 } },
+    { 'M', { 17, 27, 21, 21, 17, 17, 17 } },
+    { 'N', { 17, 25, 21, 19, 17, 17, 17 } },
+    { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
+    { 'P', { 30, 17, 17, 30, 16, 16, 16 } },
+    { 'Q', { 14, 17, 17, 17, 21, 18, 13 } },
+    { 'R', { 30, 17, 17, 30, 20, 18, 17 } },
+    { 'S', { 15, 16, 16, 14, 1, 1, 30 } },
+    { 'T', { 31, 4, 4, 4, 4, 4, 4 } },
+    { 'U', { 17, 17, 17, 17, 17, 17, 14 } },
+    { 'V', { 17, 17, 17, 17, 17, 10, 4 } },
+    { 'W', { 17, 17, 17, 21, 21, 21, 10 } },
+    { 'X', { 17, 17, 10, 4, 10, 17, 17 } },
+    { 'Y', { 17, 17, 10, 4, 4, 4, 4 } },
+    { 'Z', { 31, 1, 2, 4, 8, 16, 31 } },
+    { '0', { 14, 17, 19, 21, 25, 17, 14 } },
+    { '1', { 4, 12, 4, 4, 4, 4, 14 } },
+    { '2', { 14, 17, 1, 2, 4, 8, 31 } },
+    { '3', { 30, 1, 1, 14, 1, 1, 30 } },
+    { '4', { 2, 6, 10, 18, 31, 2, 2 } },
+    { '5', { 31, 16, 30, 1, 1, 17, 14 } },
+    { '6', { 6, 8, 16, 30, 17, 17, 14 } },
+    { '7', { 31, 1, 2, 4, 8, 8, 8 } },
+    { '8', { 14, 17, 17, 14, 17, 17, 14 } },
+    { '9', { 14, 17, 17, 15, 1, 2, 12 } },
+    { '!', { 4, 4, 4, 4, 4, 0, 4 } },
+    { ':', { 0, 4, 0, 0, 0, 4, 0 } },
+    { '-', { 0, 0, 0, 31, 0, 0, 0 } },
+    { '<', { 2, 4, 8, 16, 8, 4, 2 } },
+    { '>', { 8, 4, 2, 1, 2, 4, 8 } },
+    { '.', { 0, 0, 0, 0, 0, 0, 4 } },
+    { '/', { 1, 1, 2, 4, 8, 16, 16 } },
 };
 
 static void text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
@@ -258,7 +292,10 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
         { P_CHEST, P_ELBOW_R }, { P_ELBOW_R, P_HAND_R },
     };
     Vec w[NPOINTS], p[NPOINTS], head;
+    uint32_t body = pl->hurt_t > 3 ? 0x00FFFFFFu : pl->color;
     int i;
+
+    if (pl->out) return;
 
     for (i = 0; i < NPOINTS; i++) w[i] = pl->p[i];
 
@@ -274,8 +311,14 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
         disc(s, p[P_HEAD].x, p[P_HEAD].y, 15.0f * cam->zoom, 0x00080C18u);
     }
     for (i = 0; i < 10; i++)
-        capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, pl->color);
-    disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, pl->color);
+        capsule(s, p[limb[i][0]], p[limb[i][1]], 3.3f * cam->zoom, body);
+    disc(s, p[P_HEAD].x, p[P_HEAD].y, 12.5f * cam->zoom, body);
+    if (pl->ragdoll && !pl->dead)               /* seeing stars */
+        for (i = 0; i < 3; i++) {
+            float a = pl->rag_t * 0.25f + i * 2.094f;
+            world_disc(s, cam, w[P_HEAD].x + cosf(a) * 20, w[P_HEAD].y - 14 + sinf(a) * 6,
+                       3.0f, 0x00FFE45Au);
+        }
 
     disc(s, p[P_HAND_L].x, p[P_HAND_L].y, 4.5f * cam->zoom, pl->color);
     disc(s, p[P_HAND_R].x, p[P_HAND_R].y, 4.5f * cam->zoom, pl->color);
@@ -347,6 +390,14 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
               g->stage == STAGE_ICE ? 0x007FB4FFu : 0x00FF9A5Au, 30, 1);
     soft_disc(s, s->w * 0.78f, s->h * 0.22f, s->h * 0.07f,
               g->stage == STAGE_ICE ? 0x00CFE4FFu : 0x00FFC08Au, 120, 0);
+
+    for (i = 0; i < 36; i++) {                      /* drifting motes, embers */
+        int hot = g->stage == STAGE_LAVA;
+        int x = (int)((i * 431u + g->frame / (1 + i % 3)) % (uint32_t)s->w);
+        int y = (int)((i * 263u + (hot ? 0x7FFFFFFFu - g->frame * 2 : g->frame / 2)) %
+                      (uint32_t)s->h);
+        fill_rect(s, x, y, x + 2 + i % 2, y + 2 + i % 2, hot ? 0x00FF9A3Cu : 0x006B7AA8u);
+    }
 
     far.x *= 0.2f; far.y *= 0.2f;
     far.zoom = (c->zoom + s->h / 720.0f) * 0.5f;
@@ -502,6 +553,28 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
     }
 }
 
+void draw_box(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c)
+{
+    fill_rect(s, x0, y0, x1, y1, c);
+}
+
+void draw_disc(const Surface *s, float x, float y, float r, uint32_t c)
+{
+    disc(s, x, y, r, c);
+}
+
+void draw_line(const Surface *s, float x0, float y0, float x1, float y1, float r, uint32_t c)
+{
+    Vec a = { x0, y0 }, b = { x1, y1 };
+    capsule(s, a, b, r, c);
+}
+
+void draw_text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
+{
+    text(s, cx + (px + 1) / 2, y + (px + 1) / 2, px, str, 0x00080C18u);
+    text(s, cx, y, px, str, c);
+}
+
 void render_game(const Surface *s, const Game *g)
 {
     Camera c = g->cam;
@@ -620,10 +693,21 @@ void render_game(const Surface *s, const Game *g)
         }
     }
 
+    /* dark frame pulls the eye to the fight */
+    for (i = 0; i < 4; i++) {
+        int t = s->h / 90 * (4 - i);
+        uint32_t edge = 0x0004060Cu + (uint32_t)i * 0x00020304u;
+        fill_rect(s, 0, 0, s->w, t / 2, edge);
+        fill_rect(s, 0, s->h - t / 2, s->w, s->h, edge);
+        fill_rect(s, 0, 0, t / 2, s->h, edge);
+        fill_rect(s, s->w - t / 2, 0, s->w, s->h, edge);
+    }
+
     /* scoreboard */
     for (i = 0; i < NPLAYERS; i++) {
         int px = s->h >= 700 ? 4 : 2, x = s->w * (2 * i + 1) / 8;
         char tag[3] = { 'P', (char)('1' + i), 0 };
+        if (g->pl[i].out) continue;
         text(s, x, s->h / 18, px, tag, g->pl[i].color);
         for (j = 0; j < g->pl[i].score && j < 10; j++)
             fill_rect(s, x - 50 + j * 10, s->h / 18 + 9 * px,
@@ -637,6 +721,8 @@ void render_game(const Surface *s, const Game *g)
         text(s, s->w / 2 + px / 2, s->h / 4 + px / 2, px, word, 0x00080C18u);
         text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
     }
+    if (g->over_t > 0 && g->over_t < 40)
+        draw_text(s, s->w / 2, s->h / 4, s->h / 60, "K.O.", 0x00FF5C57u);
     if (g->over_t > 0 && g->winner >= 0) {
         char msg[9] = "P1 WINS!";
         msg[1] = (char)('1' + g->winner);

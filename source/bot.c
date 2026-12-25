@@ -120,6 +120,14 @@ void bot_think(Game *g, int me, Input *out)
         out->ax = dx > 0 ? 1.0f : -1.0f;
     }
 
+    /* sometimes duck when someone across the way is holding a gun */
+    for (i = 0; i < NPLAYERS; i++) {
+        const Player *o = &g->pl[i];
+        if (i != me && !o->dead && o->weapon && p->grounded && fabsf(o->y - p->y) < 30 &&
+            (p->x - o->x) * o->ax > 0 && ((g->frame / 40 + me) % 6) == 0)
+            out->down = 1;
+    }
+
     /* a human can dodge: bots hesitate, and their aim wobbles */
     if (enemy >= 0) {
         float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80);

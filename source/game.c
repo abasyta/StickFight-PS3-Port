@@ -160,11 +160,13 @@ static const Vec SPAWN[NPLAYERS] = {
 
 static void update_world(Game *g);
 
+const uint32_t game_colors[NCOLORS] = {
+    0x00FF5C57u, 0x004FB8FFu, 0x007EE06Au, 0x00FFC93Cu,
+    0x00E070FFu, 0x00FF8A2Eu, 0x0040E8D0u, 0x00F0F2F8u
+};
+
 static void new_round(Game *g)
 {
-    static const uint32_t colors[NPLAYERS] = {
-        0x00FF5C57u, 0x004FB8FFu, 0x007EE06Au, 0x00FFC93Cu
-    };
     int i, k;
 
     g->stage = g->round % NSTAGES;
@@ -176,7 +178,7 @@ static void new_round(Game *g)
         memset(pl, 0, sizeof(*pl));
         pl->score = score;
         pl->human = human;
-        pl->color = colors[i];
+        pl->color = game_colors[g->color[i]];
         pl->x = SPAWN[i].x;
         pl->y = SPAWN[i].y;
         {   /* stand on whatever is there right now */
@@ -204,6 +206,13 @@ static void new_round(Game *g)
             game_pose(pl, pl->p);
             for (k = 0; k < NPOINTS; k++) pl->old[k] = pl->p[k];
         }
+    for (i = g->fighters; i < NPLAYERS; i++) {
+        Player *pl = &g->pl[i];
+        pl->out = pl->dead = pl->ragdoll = 1;
+        pl->hp = 0;
+        pl->y = pl->p[P_HIP].y = KILL_Y + 500;
+        for (k = 0; k < NPOINTS; k++) pl->p[k].y = pl->old[k].y = KILL_Y + 500;
+    }
     memset(g->drop, 0, sizeof(g->drop));
     if (g->stage == STAGE_PIT)
         for (i = 0; i < MAX_DROPS; i++) {
@@ -226,10 +235,26 @@ static void new_round(Game *g)
 
 void game_next_round(Game *g) { new_round(g); }
 
+void game_start(Game *g, int fighters, const int color[NPLAYERS])
+{
+    uint32_t seed = g->seed ? g->seed : 0x2F6E2B1u;
+    int i;
+    memset(g, 0, sizeof(*g));
+    g->seed = seed;
+    g->fighters = fighters;
+    for (i = 0; i < NPLAYERS; i++) g->color[i] = color[i];
+    new_round(g);
+    g->cam.y = 130.0f;
+    g->cam.zoom = 0.9f;
+}
+
 void game_init(Game *g)
 {
     memset(g, 0, sizeof(*g));
+    int i;
     g->seed = 0x2F6E2B1u;
+    g->fighters = NPLAYERS;
+    for (i = 0; i < NPLAYERS; i++) g->color[i] = i;
     new_round(g);
     g->cam.y = 130.0f;
     g->cam.zoom = 0.9f;
@@ -422,6 +447,28 @@ void game_pose(const Player *pl, Vec o[NPOINTS])
         set(&o[P_HAND_L],  x - s * 32 * run - 18, y - 46);
         set(&o[P_ELBOW_R], x + s * 20 * run + 14, y - 62);
         set(&o[P_HAND_R],  x + s * 32 * run + 18, y - 46);
+    }
+
+    if (pl->duck && pl->grounded) {                 /* squat under the bullets */
+        set(&o[P_HIP],   x - d * 8, y - 22);
+        set(&o[P_CHEST], x + d * 4, y - 42);
+        set(&o[P_HEAD],  x + d * 14, y - 54);
+        set(&o[P_KNEE_L], x + d * 14, y - 24);
+        set(&o[P_FOOT_L], x + d * 2,  y);
+        set(&o[P_KNEE_R], x - d * 22, y - 14);
+        set(&o[P_FOOT_R], x - d * 14, y);
+        set(&o[P_ELBOW_L], x + d * 16, y - 38);
+        set(&o[P_HAND_L],  x + d * 28, y - 50);
+        set(&o[P_ELBOW_R], x - d * 6,  y - 34);
+        set(&o[P_HAND_R],  x + d * 12, y - 30);
+    } else if (pl->duck) {                          /* knees up over the danger */
+        set(&o[P_HIP],   x - d * 4, y - 64);
+        set(&o[P_CHEST], x + d * 2, y - 90);
+        set(&o[P_HEAD],  x + d * 8, y - 106);
+        set(&o[P_KNEE_L], x + d * 24, y - 74);
+        set(&o[P_FOOT_L], x + d * 6,  y - 60);
+        set(&o[P_KNEE_R], x + d * 18, y - 60);
+        set(&o[P_FOOT_R], x - d * 8,  y - 54);
     }
 
     if (pl->weapon != W_NONE) {
@@ -719,6 +766,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
     float len = sqrtf(in->ax * in->ax + in->ay * in->ay);
     int i;
 
+    pl->duck = in->down;
     if (pl->getup_t > 0) pl->getup_t--;
     if (pl->dash_cd > 0) pl->dash_cd--;
     if (pl->hang_cd > 0) pl->hang_cd--;
@@ -732,7 +780,8 @@ static void update_walking(Game *g, Player *pl, const Input *in)
 
     /* momentum: quick on the ground, floaty in the air */
     if (pl->grounded)
-        pl->vx += (in->move * RUN_SPEED - pl->vx) * 0.25f;
+        pl->vx += (in->move * (pl->duck ? RUN_SPEED * 0.3f : RUN_SPEED) - pl->vx) *
+                  (pl->duck && fabsf(pl->vx) > 4 ? 0.04f : 0.25f);    /* slide */
     else if (in->move != 0 && in->move * pl->vx < RUN_SPEED)
         pl->vx += in->move * 0.8f;
     else
@@ -746,6 +795,11 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         if (pl->ax > 0.25f)  pl->dir = 1;
         if (pl->ax < -0.25f) pl->dir = -1;
     } else {
+        pl->ax = (float)pl->dir;
+        pl->ay = 0;
+    }
+
+    if (pl->duck && pl->grounded && pl->ay > 0.3f) {   /* crouch fire goes forward */
         pl->ax = (float)pl->dir;
         pl->ay = 0;
     }
@@ -826,6 +880,11 @@ static void update_walking(Game *g, Player *pl, const Input *in)
             } else if (!b->oneway && pl->vy < 0 &&
                        prev_y - BODY_H >= b->y + b->h && pl->y - BODY_H < b->y + b->h) {
                 pl->y = b->y + b->h + BODY_H;
+                if (pl->vy < -6) {                  /* bonk! */
+                    emit(g, FX_SPARK, pl->x, b->y + b->h, 0x00FFE9A8u, 8, 7.0f, 2.5f, 14);
+                    pl->old[P_HEAD].y += pl->vy;
+                    g->sfx |= SFX_PUNCH;
+                }
                 pl->vy = 0;
             }
         }
@@ -888,6 +947,8 @@ static void update_walking(Game *g, Player *pl, const Input *in)
 
     try_grab(g, pl);
 
+    if (pl->grounded && fabsf(pl->vx) > 5.0f && g->frame % 9 == 0)
+        emit(g, FX_SMOKE, pl->x - pl->dir * 10, pl->y - 3, 0x008E9AB4u, 1, 1.0f, 7.0f, 20);
     if (pl->grounded && fabsf(pl->vx) > 0.5f) pl->walk += fabsf(pl->vx) * 0.05f;
     else if (pl->grounded) pl->walk = 0;
 
@@ -912,10 +973,11 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
         return;
     }
     b->hp -= dmg;
+    b->hurt_t = 7;
     b->dash_t = 0;
     b->hang = 0;
     b->hang_cd = 20;
-    g->sfx |= SFX_PUNCH;
+    g->sfx |= SFX_PUNCH | (dmg >= 12 && b->hp > 0 ? SFX_HURT : 0);
     lose_weapon(g, b, ix * 0.4f);
     if (!b->ragdoll)
         knock_down(b, ix, iy);
@@ -924,6 +986,7 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
     if (b->hp <= 0) {
         b->hp = 0;
         b->dead = 1;
+        g->sfx |= SFX_DIE;
         shove_body(b, ix * 0.6f, iy * 0.6f - 3);
         burst(g, b->x, b->y - 60, b->color, 46, 11.0f);
         emit(g, FX_SPARK, b->x, b->y - 60, b->color, 18, 16.0f, 3.5f, 18);
@@ -1055,8 +1118,9 @@ static void fire(Game *g, int who)
     int w = pl->weapon;
     int rocket = w == W_ROCKET;
     int shots = w == W_SHOTGUN ? 6 : 1, i, k;
-    float sx = pl->x + pl->ax * 30, sy = pl->y - 80 + pl->ay * 30;
-    float mx = pl->x + pl->ax * 62, my = pl->y - 82 + pl->ay * 62;
+    float h = pl->duck && pl->grounded ? 42.0f : 80.0f;
+    float sx = pl->x + pl->ax * 30, sy = pl->y - h + pl->ay * 30;
+    float mx = pl->x + pl->ax * 62, my = pl->y - h - 2 + pl->ay * 62;
     float speed = rocket ? 13.0f : w == W_GRENADE ? 14.0f : w == W_SNAKE ? 12.0f : 26.0f;
 
     for (k = 0; k < shots; k++) {
@@ -1526,6 +1590,8 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
         Player *pl = &g->pl[i];
         Input cur = in[i];
         pl->human = cur.human;
+        if (pl->out) continue;
+        if (pl->hurt_t > 0) pl->hurt_t--;
         if (!cur.human && !pl->dead)
             bot_think(g, i, &cur);
         if (pl->dead) memset(&cur, 0, sizeof(cur));
@@ -1584,6 +1650,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             pl->dead = 1;
             pl->hp = 0;
             pl->ragdoll = 1;
+            g->sfx |= SFX_DIE;
             g->shake = 12;
         }
         if (!pl->dead) { alive++; last = i; }

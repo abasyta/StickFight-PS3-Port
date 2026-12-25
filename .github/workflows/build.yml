@@ -16,7 +16,7 @@ jobs:
 
       - name: Game logic test
         run: |
-          gcc -std=gnu99 -Wall -Werror -Iinclude tests/host_test.c source/game.c source/bot.c source/render.c -lm -o /tmp/host_test
+          gcc -std=gnu99 -Wall -Werror -Iinclude tests/host_test.c source/game.c source/bot.c source/render.c source/menu.c -lm -o /tmp/host_test
           /tmp/host_test
           gcc -std=gnu99 -O2 -Iinclude tests/crate_test.c source/game.c source/bot.c -lm -o /tmp/crate_test
           /tmp/crate_test

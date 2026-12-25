@@ -12,6 +12,7 @@
 #include "game.h"
 #include "render.h"
 #include "audio.h"
+#include "menu.h"
 
 #define CB_SIZE   0x100000
 #define HOST_SIZE (32 * 1024 * 1024)
@@ -89,23 +90,64 @@ static float stick(unsigned int v)
     return f < -1 ? -1 : f > 1 ? 1 : f;
 }
 
-/* A port with a controller is a human; the rest are played by the game. */
-static void read_pads(Input in[NPLAYERS], Game *game)
+/* Each port is read once per frame: a second read would report nothing new.
+   ioPadGetData gives len == 0 when nothing changed, so keep the last state. */
+static padData pads[NPLAYERS];
+static int plugged[NPLAYERS];
+
+static void poll_pads(void)
 {
-    /* ioPadGetData reports len == 0 when nothing changed, so keep state */
-    static Input last[NPLAYERS];
-    static int select_held;
     padInfo info;
     padData data;
     int i;
 
     ioPadGetInfo(&info);
     for (i = 0; i < NPLAYERS; i++) {
-        if (!info.status[i]) {
+        plugged[i] = info.status[i] != 0;
+        if (!plugged[i])
+            memset(&pads[i], 0, sizeof(pads[i]));
+        else if (ioPadGetData(i, &data) == 0 && data.len > 0)
+            pads[i] = data;
+    }
+}
+
+/* Controller 1 drives the menus: report only new presses. */
+static void read_menu(MenuInput *mi)
+{
+    static int prev[7];
+    const padData held = pads[0];
+    int now[7], i;
+
+    memset(mi, 0, sizeof(*mi));
+    if (!plugged[0]) return;
+    now[0] = held.BTN_UP || (held.len && held.ANA_L_V < 48);
+    now[1] = held.BTN_DOWN || (held.len && held.ANA_L_V > 208);
+    now[2] = held.BTN_LEFT || (held.len && held.ANA_L_H < 48);
+    now[3] = held.BTN_RIGHT || (held.len && held.ANA_L_H > 208);
+    now[4] = held.BTN_CROSS;
+    now[5] = held.BTN_CIRCLE;
+    now[6] = held.BTN_START;
+    for (i = 0; i < 7; i++) {
+        int edge = now[i] && !prev[i];
+        prev[i] = now[i];
+        ((int *)mi)[i] = edge;
+    }
+}
+
+static void read_pads(Input in[NPLAYERS], Game *game)
+{
+    /* A port with a controller is a human; the game plays the rest. */
+    static Input last[NPLAYERS];
+    static int select_held;
+    int i;
+
+    for (i = 0; i < NPLAYERS; i++) {
+        if (!plugged[i]) {
             memset(&last[i], 0, sizeof(last[i]));
         } else {
+            const padData data = pads[i];
             last[i].human = 1;
-            if (ioPadGetData(i, &data) == 0 && data.len > 0) {
+            if (data.len > 0) {
                 if (data.BTN_SELECT && !select_held)
                     game_next_round(game);          /* skip to the next stage */
                 if (i == 0) select_held = data.BTN_SELECT;
@@ -120,6 +162,7 @@ static void read_pads(Input in[NPLAYERS], Game *game)
                     if (data.BTN_DOWN) ay = 1;
                 }
                 last[i].move = m;
+                last[i].down = data.BTN_DOWN || data.BTN_L2 || stick(data.ANA_L_V) > 0.7f;
                 last[i].ax = ax;
                 last[i].ay = ay;
                 last[i].jump = data.BTN_CROSS || data.BTN_L1;
@@ -138,6 +181,7 @@ int main(void)
     u32 off[2], *buf[2], *canvas;
     int w, h, cur = 0;
     static Game game;
+    static Menu menu;
     Input in[NPLAYERS];
 
     ctx = init_video(off, buf, &w, &h);
@@ -145,6 +189,7 @@ int main(void)
     ioPadInit(7);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_system_event, NULL);
     game_init(&game);
+    menu_init(&menu);
     audio_start();
     canvas = (u32 *)memalign(128, w * h * sizeof(u32));
     if (!canvas) return 1;
@@ -155,15 +200,31 @@ int main(void)
     while (running) {
         Surface s;
         sysUtilCheckCallback();
-        read_pads(in, &game);
-        game_update(&game, in, w, h);
-        audio_update(game.sfx);
+        {
+            MenuInput mi;
+            unsigned int sfx;
+            int was = menu.screen;
 
-        /* draw in main memory (blending needs reads), then copy to video */
-        s.px = canvas;
-        s.w = w;
-        s.h = h;
-        render_game(&s, &game);
+            poll_pads();
+            read_menu(&mi);
+            sfx = menu_update(&menu, &mi, &game);
+            if (menu.screen == SCREEN_QUIT) break;
+            if (menu.screen == SCREEN_GAME && was == SCREEN_GAME) {
+                read_pads(in, &game);
+                game_update(&game, in, w, h);
+                sfx |= game.sfx;
+            }
+            audio_set(menu.music, menu.sfx);
+            audio_update(sfx);
+
+            /* draw in main memory (blending needs reads), then copy to video */
+            s.px = canvas;
+            s.w = w;
+            s.h = h;
+            if (menu.screen == SCREEN_GAME || menu.screen == SCREEN_PAUSE)
+                render_game(&s, &game);
+            menu_render(&s, &menu, &game);
+        }
 
         wait_flip();
         memcpy(buf[cur], canvas, w * h * sizeof(u32));
