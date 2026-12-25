@@ -14,7 +14,7 @@ static void to_room(Menu *m)
     game_room_init(&m->room, m->color[0]);
     m->screen = SCREEN_ROOM;
     m->row = 0;
-    m->lid_t = m->pop_t = 0;
+    m->lid_t = m->pop_t = m->flying = 0;
 }
 
 void menu_init(Menu *m)
@@ -46,16 +46,19 @@ static void pop_out(Menu *m)
 
     pl->x = game_box_x[m->box];
     pl->y = ROOM_FLOOR - BOX_HIGH - 6;     /* clear of the walls */
-    pl->vx = -3.6f;
+    pl->vx = -3.0f;
     pl->vy = -16.0f;
     pl->dir = -1;
     pl->grounded = pl->coyote = pl->ragdoll = 0;
     pl->on_block = -1;
+    pl->prev_jump = pl->prev_dash = pl->prev_attack = 1;    /* held buttons */
+    pl->dash_t = pl->punch_t = 0;
     pl->color = game_colors[m->color[0]];
     game_pose(pl, pl->p);
     for (i = 0; i < NPOINTS; i++) pl->old[i] = pl->p[i];
     for (i = 0; i < SCARF; i++) pl->scarf[i] = pl->scarf_old[i] = pl->p[P_CHEST];
     m->pop_t = 40;
+    m->flying = 1;
     go(m, SCREEN_ROOM, 0);
 }
 
@@ -76,7 +79,17 @@ static unsigned int room_update(Menu *m, const Input *play)
     const Player *pl = &m->room.pl[0];
     int i;
 
-    game_room_update(&m->room, play);
+    /* the box throws you out: no steering or kicking until you land */
+    if (m->flying) {
+        Input still;
+        memset(&still, 0, sizeof(still));
+        still.human = 1;
+        still.jump = 1;                             /* keeps the full arc */
+        game_room_update(&m->room, &still);
+        if (pl->grounded) m->flying = 0;
+    } else {
+        game_room_update(&m->room, play);
+    }
     if (m->pop_t > 0) m->pop_t--;
     else if (pl->grounded && !pl->ragdoll && pl->y > ROOM_FLOOR - 8)
         for (i = 0; i < NBOXES; i++)

@@ -19,6 +19,7 @@ typedef struct {
     int music, sfx;                 /* on/off */
     uint32_t frame;
     int box, lid_t, pop_t;          /* box in use; lid animation; just left */
+    int flying;                     /* still in the air after popping out */
     Game room;
 } Menu;
 

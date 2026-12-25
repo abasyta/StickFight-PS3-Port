@@ -1580,7 +1580,7 @@ static void update_camera(Game *g, int sw, int sh)
     g->cam.zoom += (tz - g->cam.zoom) * 0.06f;
 }
 
-const float game_box_x[NBOXES] = { -150.0f, 70.0f, 290.0f };
+const float game_box_x[NBOXES] = { -170.0f, 80.0f, 330.0f };
 
 void game_room_init(Game *g, int color)
 {

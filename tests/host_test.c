@@ -196,9 +196,18 @@ int main(int argc, char **argv)
             for (step = 0; step < LID_TIME; step++) menu_update(&m, &none, &play, &g);
             assert(m.screen == (box == BOX_PLAY ? SCREEN_LOBBY :
                                 box == BOX_OPTIONS ? SCREEN_OPTIONS : SCREEN_EXIT));
-            menu_update(&m, &back, &play, &g);      /* circle: hop out again */
-            for (step = 0; step < 150; step++) menu_update(&m, &none, &play, &g);
-            assert(m.screen == SCREEN_ROOM);
+            /* Circle is also the kick, and it is still held on the way out,
+               as may be a direction: neither may throw us into another box */
+            play.dash = 1;
+            play.move = -1.0f;
+            menu_update(&m, &back, &play, &g);
+            for (step = 0; step < 150; step++) {
+                if (step == 20) play.dash = 0;
+                if (step == 45) play.move = 0;
+                menu_update(&m, &none, &play, &g);
+                assert(m.screen == SCREEN_ROOM);
+            }
+            play.move = 0;
         }
         m.box = BOX_PLAY; m.screen = SCREEN_LOBBY; m.row = 5;
         for (step = 0; step < 12; step++) {             /* walk every row */
