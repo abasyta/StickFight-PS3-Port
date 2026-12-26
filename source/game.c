@@ -48,16 +48,47 @@ static Block *add_block(Game *g, float x, float y, float w, float h, int oneway,
     return b;
 }
 
+/* A crate standing on the grid is simply a solid block. */
+static void put_crate(Game *g, float x, float y, int hp)
+{
+    Block *b = 0;
+    int i;
+    for (i = 0; i < g->nblocks && !b; i++)
+        if (g->block[i].crate && g->block[i].hp <= 0) b = &g->block[i];
+    if (!b) {
+        if (g->nblocks >= MAX_BLOCKS) return;
+        b = &g->block[g->nblocks++];
+    }
+    memset(b, 0, sizeof(*b));
+    b->x = b->hx = x; b->y = b->hy = y; b->w = b->h = CRATE;
+    b->hp = hp; b->crate = 1;
+}
+
+/* A column of n crates standing on the surface at y. */
+static void stack(Game *g, float x, float y, int n)
+{
+    while (n-- > 0) {
+        y -= CRATE;
+        put_crate(g, x, y, 70);
+    }
+}
+
+static void add_spikes(Game *g, float x, float y, float w, float h, int dir)
+{
+    Spike *s = &g->spike[g->nspikes++];
+    memset(s, 0, sizeof(*s));
+    s->x = x; s->y = y; s->w = w; s->h = h; s->dir = dir;
+}
+
+static void add_walls(Game *g, float half)
+{
+    add_block(g, -half - 40, -700, 40, 1000, 0, 99999);
+    add_block(g, half, -700, 40, 1000, 0, 99999);
+}
+
 static void swing(Block *b, float ax, float ay, float phase)
 {
     b->ax = ax; b->ay = ay; b->phase = phase;
-}
-
-static void add_crate(Game *g, float x, float y, float size)
-{
-    Crate *c = &g->crate[g->ncrates++];
-    memset(c, 0, sizeof(*c));
-    c->x = x; c->y = c->hy = y; c->size = size; c->hp = 170;
 }
 
 static void add_saw(Game *g, float x, float y, float r, float ax, float phase)
@@ -84,78 +115,168 @@ static Snake *add_snake(Game *g, float x, float y, int owner, int life)
 
 static void build_stage(Game *g)
 {
-    int i;
+    int i, s;
     Block *b;
-    g->nblocks = g->ncrates = g->nsaws = g->nsnakes = 0;
+    g->nblocks = g->nspikes = g->nsaws = g->nsnakes = 0;
+    memset(g->loose, 0, sizeof(g->loose));
+    memset(&g->ball, 0, sizeof(g->ball));
+    memset(&g->hole, 0, sizeof(g->hole));
     switch (g->stage) {
-    case STAGE_ICE:
-        for (i = 0; i < 8; i++)                     /* breakable floor */
-            add_block(g, -520.0f + i * 130, 300, 130, 70, 0, 100);
-        for (i = 0; i < 2; i++) {
-            add_block(g, -470.0f + i * 110, 130, 110, 24, 1, 70);
-            add_block(g,  250.0f + i * 110, 130, 110, 24, 1, 70);
-            add_block(g, -130.0f + i * 130, -40, 130, 24, 1, 70);
+    case STAGE_ICE:                                 /* breakable everything */
+        for (i = 0; i < 12; i++)
+            add_block(g, -780.0f + i * 130, 300, 130, 70, 0, 100);
+        for (s = -1; s <= 1; s += 2) {
+            add_block(g, s * 600.0f - 110, 150, 110, 24, 1, 70);
+            add_block(g, s * 600.0f, 150, 110, 24, 1, 70);
+            add_block(g, s * 260.0f - 110, 150, 110, 24, 1, 70);
+            add_block(g, s * 260.0f, 150, 110, 24, 1, 70);
+            add_block(g, s * 430.0f - 100, 0, 200, 24, 1, 70);
         }
+        add_block(g, -130, -130, 130, 24, 1, 70);
+        add_block(g, 0, -130, 130, 24, 1, 70);
         break;
-    case STAGE_CRATES:                              /* loose crates over the void */
-        for (i = 0; i < 7; i++)
-            add_crate(g, -450.0f + i * 150, 350, 100);
-        add_block(g, -430, 130, 200, 30, 1, 90);
-        add_block(g,  230, 130, 200, 30, 1, 90);
-        add_block(g, -100, -40, 200, 30, 1, 100);
+    case STAGE_CRATES: {                            /* a warehouse gone mad */
+        static const int H[24] = { 2, 3, 3, 1, 2, 5, 5, 2, 1, 3, 4, 2,
+                                   2, 4, 3, 1, 2, 5, 5, 2, 1, 3, 3, 2 };
+        add_block(g, -672, 420, 1344, 280, 0, 99999);
+        for (i = 0; i < 24; i++)
+            stack(g, -672.0f + i * CRATE, 420, H[i]);
+        for (s = -1; s <= 1; s += 2)                /* bridges up high */
+            for (i = 0; i < 4; i++)
+                add_block(g, s * 320.0f - 112 + i * CRATE, 20, CRATE, 24, 1, 70);
+        break;
+    }
+    case STAGE_SPIKES:                              /* one slip and you are kebab */
+        add_block(g, -720, 150, 300, 600, 0, 99999);
+        add_block(g, 420, 150, 300, 600, 0, 99999);
+        add_block(g, -170, 150, 340, 60, 0, 99999);
+        add_block(g, -350, 0, 120, 24, 1, 120);
+        add_block(g, 230, 0, 120, 24, 1, 120);
+        add_block(g, -80, -130, 160, 24, 1, 120);
+        add_spikes(g, -170, 210, 340, 26, 1);
+        add_spikes(g, -420, 210, 24, 310, 3);
+        add_spikes(g, 396, 210, 24, 310, 2);
+        add_spikes(g, -420, 500, 840, 140, 0);
         break;
     case STAGE_CHAINS:                              /* hanging decks and saws */
-        b = add_block(g, -240, 300, 480, 36, 0, 400);
-        b = add_block(g, -520, 300, 200, 30, 1, 120); swing(b, 30, 0, 0.0f);
-        b = add_block(g,  320, 300, 200, 30, 1, 120); swing(b, 30, 0, 3.1f);
-        b = add_block(g, -440, 130, 190, 26, 1, 90);  swing(b, 0, 22, 1.0f);
-        b = add_block(g,  250, 130, 190, 26, 1, 90);  swing(b, 0, 22, 4.1f);
-        b = add_block(g, -110, -40, 220, 26, 1, 120); swing(b, 90, 0, 1.6f);
-        add_saw(g, 0, 480, 56, 420, 0.0f);
-        add_saw(g, 0, -250, 40, 330, 2.0f);
+        add_block(g, -300, 300, 600, 36, 0, 500);
+        for (s = -1; s <= 1; s += 2) {
+            b = add_block(g, s * 620.0f - 120, 300, 240, 30, 1, 140); swing(b, 34, 0, s + 1.0f);
+            b = add_block(g, s * 390.0f - 110, 150, 220, 26, 1, 110); swing(b, 0, 26, s * 2.0f);
+            add_block(g, s * 600.0f - 90, 0, 180, 26, 1, 110);
+        }
+        b = add_block(g, -130, 0, 260, 26, 1, 130); swing(b, 120, 0, 1.6f);
+        b = add_block(g, -100, -150, 200, 26, 1, 110);
+        add_saw(g, 0, 500, 60, 600, 0.0f);
+        add_saw(g, 0, -330, 46, 450, 2.0f);
         break;
+    case STAGE_BOULDER:                             /* hide in a hole, keep low */
+        add_block(g, -750, GROUND_Y, 422, 400, 0, 99999);
+        add_block(g, -272, GROUND_Y, 244, 400, 0, 99999);
+        add_block(g, 28, GROUND_Y, 244, 400, 0, 99999);
+        add_block(g, 328, GROUND_Y, 422, 400, 0, 99999);
+        for (i = -1; i <= 1; i++)                   /* the bottoms of the holes */
+            add_block(g, i * 300.0f - 28, GROUND_Y + 62, 56, 338, 0, 99999);
+        add_walls(g, 750);
+        break;
+    case STAGE_FOREST:                              /* terraces and lanterns */
+        add_block(g, -700, 320, 520, 90, 0, 99999);
+        add_block(g, 180, 320, 520, 90, 0, 99999);
+        add_block(g, -180, 200, 360, 60, 0, 99999);
+        for (s = -1; s <= 1; s += 2) {
+            add_block(g, s * 640.0f - 90, 150, 180, 30, 1, 130);
+            add_block(g, s * 400.0f - 85, 60, 170, 30, 1, 130);
+            add_block(g, s * 160.0f - 70, -60, 140, 30, 1, 130);
+            add_block(g, s * 540.0f - 70, -100, 140, 30, 1, 130);
+        }
+        break;
+    case STAGE_TOWERS: {                            /* tall, wobbly, breakable */
+        static const int H[6] = { 4, 6, 5, 3, 6, 4 };
+        for (i = 0; i < 6; i++) {
+            float x = -640.0f + i * 240;
+            add_block(g, x - 8, 420, CRATE * 2 + 16, 300, 0, 99999);
+            stack(g, x, 420, H[i]);
+            stack(g, x + CRATE, 420, H[i] - (i & 1));
+        }
+        break;
+    }
     case STAGE_PIT:                                 /* guns below, snakes too */
-        add_block(g, -560, 130, 270, 420, 0, 99999);
-        add_block(g,  290, 130, 270, 420, 0, 99999);
-        add_block(g, -290, PIT_FLOOR, 580, 190, 0, 99999);
-        for (i = 0; i < 6; i++)
-            add_snake(g, -250.0f + i * 100, PIT_FLOOR, -1, 0);
+        add_block(g, -760, 130, 360, 450, 0, 99999);
+        add_block(g, 400, 130, 360, 450, 0, 99999);
+        add_block(g, -400, PIT_FLOOR, 800, 220, 0, 99999);
+        add_block(g, -240, 120, 130, 24, 1, 110);
+        add_block(g, 110, 120, 130, 24, 1, 110);
+        add_block(g, -90, -10, 180, 24, 1, 110);
+        for (i = 0; i < 8; i++)
+            add_snake(g, -350.0f + i * 100, PIT_FLOOR, -1, 0);
         break;
-    case STAGE_ARENA:                               /* flat: one huge saw and lasers */
-        add_block(g, -520, 300, 1040, 90, 0, 99999);
-        add_saw(g, 0, 302, 58, 440, 1.57f);
+    case STAGE_ARENA:                               /* walled ring, huge saw */
+        add_block(g, -750, 300, 1500, 90, 0, 99999);
+        add_walls(g, 750);
+        for (s = -1; s <= 1; s += 2) {
+            add_block(g, s * 500.0f - 120, 150, 240, 26, 1, 140);
+            add_block(g, s * 250.0f - 90, 0, 180, 26, 1, 140);
+        }
+        add_block(g, -100, -150, 200, 26, 1, 140);
+        add_saw(g, 0, 302, 58, 600, 1.57f);
+        break;
+    case STAGE_CRUSHERS:                            /* mind your head */
+        add_block(g, -750, 300, 1500, 90, 0, 99999);
+        add_walls(g, 750);
+        for (i = 0; i < 4; i++) {
+            add_spikes(g, -610.0f + i * 350, -700, 170, 0, 1);
+            g->spike[i].crush = 1;
+            g->spike[i].phase = (i & 1) * 160 + i * 20;
+        }
         break;
     case STAGE_RAIN:                                /* it is raining snakes */
-        add_block(g, -480, 300, 960, 80, 0, 99999);
-        add_block(g, -360, 130, 220, 26, 1, 120);
-        add_block(g,  140, 130, 220, 26, 1, 120);
+        add_block(g, -700, 300, 1400, 80, 0, 99999);
+        add_walls(g, 700);
+        add_block(g, -520, 150, 220, 26, 1, 120);
+        add_block(g, 300, 150, 220, 26, 1, 120);
+        add_block(g, -120, 20, 240, 26, 1, 120);
         break;
     case STAGE_LAVA:                                /* climb: the floor is rising */
-        add_block(g, -500, 300, 260, 400, 0, 99999);
-        add_block(g,  240, 300, 260, 400, 0, 99999);
-        add_block(g, -180, 300, 360, 34, 0, 160);
-        add_block(g, -440, 160, 190, 26, 1, 150);
-        add_block(g,  250, 160, 190, 26, 1, 150);
-        add_block(g, -110,  30, 220, 26, 1, 150);
-        add_block(g, -340, -90, 170, 26, 1, 150);
-        add_block(g,  170, -90, 170, 26, 1, 150);
-        add_block(g,  -90, -210, 180, 26, 1, 150);
+        add_block(g, -700, 300, 300, 400, 0, 99999);
+        add_block(g, 400, 300, 300, 400, 0, 99999);
+        add_block(g, -260, 300, 520, 34, 0, 200);
+        add_block(g, -560, 160, 200, 26, 1, 150);
+        add_block(g, 360, 160, 200, 26, 1, 150);
+        add_block(g, -150, 130, 300, 26, 1, 150);
+        add_block(g, -350, -20, 200, 26, 1, 150);
+        add_block(g, 150, -20, 200, 26, 1, 150);
+        add_block(g, -110, -170, 220, 26, 1, 150);
         break;
     default:                                        /* factory: belts and lifts */
-        b = add_block(g, -520, 300, 500, 44, 0, 900); b->belt = -1.5f;
-        b = add_block(g,   20, 300, 500, 44, 0, 900); b->belt = 1.5f;
-        b = add_block(g, -430, 140, 170, 40, 1, 130); swing(b, 0, 30, 0.0f);
-        b = add_block(g,  260, 140, 170, 40, 1, 130); swing(b, 0, 30, 3.1f);
-        b = add_block(g,  -90,  10, 180, 40, 1, 130); swing(b, 150, 0, 0.0f);
+        b = add_block(g, -760, 300, 730, 44, 0, 900); b->belt = -1.5f;
+        b = add_block(g,   30, 300, 730, 44, 0, 900); b->belt = 1.5f;
+        b = add_block(g, -600, 150, 180, 40, 1, 130); swing(b, 0, 34, 0.0f);
+        b = add_block(g,  420, 150, 180, 40, 1, 130); swing(b, 0, 34, 3.1f);
+        b = add_block(g,  -90,  40, 180, 40, 1, 130); swing(b, 220, 0, 0.0f);
+        add_block(g, -360, -100, 180, 30, 1, 130);
+        add_block(g,  180, -100, 180, 30, 1, 130);
         add_saw(g, 0, 318, 34, 0, 0.0f);
         break;
     }
 }
 
-static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3 };
+static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1 };
 
-static const Vec SPAWN[NPLAYERS] = {
-    { -360, 130 }, { 360, 130 }, { -150, 300 }, { 150, 300 }
+/* Where the four start: x, and a height to look for ground from. */
+static const float SPAWN[NSTAGES][NPLAYERS][2] = {
+    { { -600, 100 }, { 600, 100 }, { -150, 250 }, { 150, 250 } },       /* ice */
+    { { -600, -100 }, { 600, -100 }, { -200, -100 }, { 200, -100 } },   /* crates */
+    { { -600, 100 }, { 600, 100 }, { -110, 100 }, { 110, 100 } },       /* spikes */
+    { { -390, 100 }, { 390, 100 }, { -200, 250 }, { 200, 250 } },       /* chains */
+    { { -600, 200 }, { 600, 200 }, { -150, 200 }, { 150, 200 } },       /* boulder */
+    { { -600, 250 }, { 600, 250 }, { -100, 150 }, { 100, 150 } },       /* forest */
+    { { -584, -300 }, { 616, -300 }, { -104, -300 }, { 136, -300 } },   /* towers */
+    { { -600, 50 }, { 600, 50 }, { -480, 50 }, { 480, 50 } },           /* pit */
+    { { -500, 100 }, { 500, 100 }, { -250, -50 }, { 250, -50 } },       /* arena */
+    { { -690, 200 }, { 690, 200 }, { -250, 200 }, { 100, 200 } },       /* crushers */
+    { { -500, 100 }, { 500, 100 }, { -250, 200 }, { 250, 200 } },       /* factory */
+    { { -420, 100 }, { 420, 100 }, { -200, 250 }, { 200, 250 } },       /* rain */
+    { { -550, 200 }, { 550, 200 }, { -130, 250 }, { 130, 250 } },       /* lava */
 };
 
 static void update_world(Game *g);
@@ -179,10 +300,10 @@ static void new_round(Game *g)
         pl->score = score;
         pl->human = human;
         pl->color = game_colors[g->color[i]];
-        pl->x = SPAWN[i].x;
-        pl->y = SPAWN[i].y;
+        pl->x = SPAWN[g->stage][i][0];
+        pl->y = SPAWN[g->stage][i][1];
         {   /* stand on whatever is there right now */
-            float top = game_floor_below(g, pl->x, SPAWN[i].y - 60);
+            float top = game_floor_below(g, pl->x, pl->y);
             if (top < KILL_Y) pl->y = top;
         }
         pl->dir = pl->x < 0 ? 1 : -1;
@@ -196,16 +317,6 @@ static void new_round(Game *g)
         for (k = 0; k < SCARF; k++)
             pl->scarf[k] = pl->scarf_old[k] = pl->p[P_CHEST];
     }
-    if (g->stage == STAGE_PIT)                  /* everyone starts on the rims */
-        for (i = 0; i < NPLAYERS; i++) {
-            Player *pl = &g->pl[i];
-            pl->x = (i & 1 ? 1.0f : -1.0f) * (i < 2 ? 350.0f : 450.0f);
-            pl->y = 130;
-            pl->dir = pl->x < 0 ? 1 : -1;
-            pl->ax = (float)pl->dir;
-            game_pose(pl, pl->p);
-            for (k = 0; k < NPOINTS; k++) pl->old[k] = pl->p[k];
-        }
     for (i = g->fighters; i < NPLAYERS; i++) {
         Player *pl = &g->pl[i];
         pl->out = pl->dead = pl->ragdoll = 1;
@@ -219,7 +330,7 @@ static void new_round(Game *g)
             Drop *d = &g->drop[i];
             d->type = i == 0 ? W_ROCKET : i == 1 ? W_SMG : i == 2 ? W_SHOTGUN : W_PISTOL;
             d->ammo = AMMO[d->type];
-            d->x = -180.0f + i * 120; d->y = PIT_FLOOR; d->age = 20;
+            d->x = -240.0f + i * 160; d->y = PIT_FLOOR; d->age = 20;
         }
     memset(g->bullet, 0, sizeof(g->bullet));
     memset(g->part, 0, sizeof(g->part));
@@ -313,7 +424,7 @@ static void impact(Game *g, float x, float y, uint32_t color)
 static void shatter(Game *g, float x, float y, float w, float h)
 {
     uint32_t color = g->stage == STAGE_ICE ? 0x0063C3D6u :
-                     g->stage == STAGE_CRATES ? 0x00B0813Fu : 0x00707C94u;
+                     w == CRATE && h == CRATE ? 0x00B0813Fu : 0x00707C94u;
     int i;
     for (i = 0; i < 20; i++)
         emit(g, FX_SQUARE, x + game_rand(g, (int)w), y + game_rand(g, (int)h),
@@ -332,44 +443,7 @@ static void hurt_block(Game *g, Block *b, int dmg)
         shatter(g, b->x, b->y, b->w, b->h);
 }
 
-static void hurt_crate(Game *g, Crate *c, int dmg, float spin)
-{
-    if (c->hp <= 0) return;
-    c->hp -= dmg;
-    c->flash = 5;
-    c->av += spin;
-    c->vy += 2;
-    if (c->hp <= 0)
-        shatter(g, c->x - c->size / 2, c->y - c->size / 2, c->size, c->size);
-}
-
 /* ------------------------------------------------------------- platforms */
-
-/* Height of a crate's upper face at x (and how steep it is there). */
-float game_crate_top(const Crate *c, float x, float *slope)
-{
-    float h = c->size * 0.5f, ca = cosf(c->ang), sa = sinf(c->ang);
-    static const float K[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
-    Vec v[4];
-    float best = 1e9f;
-    int i;
-    if (c->hp <= 0) return best;
-    for (i = 0; i < 4; i++) {
-        v[i].x = c->x + (K[i][0] * ca - K[i][1] * sa) * h;
-        v[i].y = c->y + (K[i][0] * sa + K[i][1] * ca) * h;
-    }
-    for (i = 0; i < 4; i++) {
-        Vec a = v[i], b = v[(i + 1) & 3];
-        float dx = b.x - a.x, y;
-        if (fabsf(dx) < 0.01f || (x - a.x) * (x - b.x) > 0) continue;
-        y = a.y + (b.y - a.y) * (x - a.x) / dx;
-        if (y < best) {
-            best = y;
-            if (slope) *slope = clampf((b.y - a.y) / dx, -1.2f, 1.2f);
-        }
-    }
-    return best;
-}
 
 static void update_world(Game *g)
 {
@@ -381,16 +455,6 @@ static void update_world(Game *g)
         float ny = b->hy + sinf(t + b->phase) * b->ay;
         b->dx = nx - b->x; b->dy = ny - b->y;
         b->x = nx; b->y = ny;
-    }
-    for (i = 0; i < g->ncrates; i++) {
-        Crate *c = &g->crate[i];
-        c->vy += (c->hy - c->y) * 0.025f;       /* floats on a soft spring */
-        c->vy *= 0.90f;
-        c->y += c->vy;
-        c->av -= sinf(c->ang * 4) * 0.00035f;   /* likes to rest on a face */
-        c->av = clampf(c->av * 0.975f, -0.13f, 0.13f);
-        c->ang += c->av;
-        if (c->flash > 0) c->flash--;
     }
     for (i = 0; i < g->nsaws; i++) {
         Saw *s = &g->saw[i];
@@ -604,10 +668,6 @@ float game_floor_below(const Game *g, float x, float y)
         if (b->hp > 0 && x >= b->x && x <= b->x + b->w && b->y >= y && b->y < best)
             best = b->y;
     }
-    for (i = 0; i < g->ncrates; i++) {
-        float top = game_crate_top(&g->crate[i], x, 0);
-        if (top >= y && top < best) best = top;
-    }
     return best;
 }
 
@@ -654,22 +714,6 @@ static void update_ragdoll(Game *g, Player *pl)
         for (i = 0; i < NPOINTS; i++)
             collide_point(g, &pl->p[i], &pl->old[i]);
     }
-    for (i = 0; i < NPOINTS; i++) {
-        int k;
-        for (k = 0; k < g->ncrates; k++) {
-            Crate *c = &g->crate[k];
-            float top = game_crate_top(c, pl->p[i].x, 0);
-            if (pl->p[i].y > top && pl->p[i].y < top + 34) {
-                pl->p[i].y = top;
-                pl->old[i].x = pl->p[i].x - (pl->p[i].x - pl->old[i].x) * 0.75f;
-                if (!pl->dead) {
-                    c->av += (pl->p[i].x - c->x) * 0.0000045f;
-                    c->vy += 0.012f;
-                }
-            }
-        }
-    }
-
     pl->rag_t++;
     pl->x = pl->p[P_HIP].x;
     pl->y = pl->p[P_HIP].y;
@@ -721,7 +765,7 @@ static void try_grab(Game *g, Player *pl)
         const Block *b = &g->block[i];
         if (b->hp <= 0 || pl->y < b->y + 26 || pl->y > b->y + 150)
             continue;
-        if (b->y < 250 && g->stage != STAGE_PIT)
+        if (b->crate || (b->y < 250 && g->stage != STAGE_PIT && g->stage != STAGE_SPIKES))
             continue;                           /* upper ledges never catch you */
         for (side = -1; side <= 1; side += 2) {     /* -1: its left edge */
             float ex = side < 0 ? b->x : b->x + b->w;
@@ -875,8 +919,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
     prev_y = pl->y;
     fall = pl->vy;
     {
-        int was = pl->grounded, ob = -1, oc = -1;
-        float slope = 0;
+        int ob = -1;
         pl->y += pl->vy;
         pl->grounded = 0;
         for (i = 0; i < g->nblocks; i++) {
@@ -899,61 +942,8 @@ static void update_walking(Game *g, Player *pl, const Input *in)
                 pl->vy = 0;
             }
         }
-        for (i = 0; i < g->ncrates; i++) {
-            /* both feet count, so standing on a corner works; a jump that
-               arrives a little low is pulled up onto the lid */
-            float s = 0, top = 1e9f;
-            int k, stick;
-            for (k = -1; k <= 1; k++) {
-                float sk = 0, tk = game_crate_top(&g->crate[i], pl->x + k * 13, &sk);
-                if (tk < top) { top = tk; s = sk; }
-            }
-            if (top > 1e8f) continue;
-            stick = was && pl->on_crate == i && pl->vy >= 0 && top - pl->y < 16;
-            if (stick || (pl->vy >= 0 && pl->y >= top && prev_y <= top + 42)) {
-                pl->y = top;
-                pl->vy = 0;
-                pl->grounded = 1;
-                oc = i;
-                slope = s;
-            }
-        }
-        /* the sides are solid too: never walk or fly through the wood */
-        for (i = 0; i < g->ncrates; i++) {
-            const Crate *c = &g->crate[i];
-            float h = c->size * 0.5f, ca = cosf(c->ang), sa = sinf(c->ang);
-            float reach = h * (fabsf(ca) + fabsf(sa));     /* half width now */
-            int k, inside = 0;
-            if (c->hp <= 0 || i == oc) continue;
-            for (k = 0; k < 9 && !inside; k++) {
-                float dx = pl->x + (k % 3 - 1) * HALF_W - c->x;
-                float dy = pl->y - 8 - (k / 3) * 36 - c->y;
-                inside = fabsf(dx * ca + dy * sa) < h && fabsf(dy * ca - dx * sa) < h;
-            }
-            if (!inside) continue;
-            if (pl->vy >= 0 && oc < 0) {        /* grab the lip and climb on */
-                float s = 0, side = pl->x < c->x ? -1.0f : 1.0f;
-                float edge = c->x + side * (reach - 12);
-                float top = game_crate_top(c, edge, &s);
-                if (top < 1e8f && pl->y >= top && pl->y - top <= 46) {
-                    pl->x = edge; pl->y = top; pl->vy = 0;
-                    pl->grounded = 1; oc = i; slope = s;
-                    continue;
-                }
-            }
-            pl->x = pl->x < c->x ? fminf(pl->x, c->x - reach - HALF_W)
-                                 : fmaxf(pl->x, c->x + reach + HALF_W);
-            pl->vx = 0;
-        }
-        if (oc >= 0) {                  /* weight turns the crate; we slide */
-            Crate *c = &g->crate[oc];
-            c->av += (pl->x - c->x) * 0.000042f;
-            c->vy += 0.22f + (fall > 4 ? fall * 0.3f : 0);
-            if (fall > 4) c->av += (pl->x - c->x) * fall * 0.00006f;
-            pl->vx += slope * 1.7f;
-        }
         pl->on_block = ob;
-        pl->on_crate = oc;
+        pl->on_crate = -1;
     }
 
     try_grab(g, pl);
@@ -1018,6 +1008,8 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
 }
 
 static void explode(Game *g, float x, float y, int owner);
+static void knock_crate(Game *g, int i, float vx, float vy, int dmg);
+static void melee(Game *g, int who);
 static void hurt_snake(Game *g, Snake *s, int dmg);
 static void damage(Game *g, int victim, int dmg, float ix, float iy);
 
@@ -1076,15 +1068,14 @@ static void check_punches(Game *g)
                 g->sfx |= SFX_PUNCH;
             }
         }
-        for (k = 0; k < g->ncrates && !a->has_hit; k++) {
-            Crate *c = &g->crate[k];
-            float dx = fx - c->x, dy = fy - c->y;
-            if (c->hp > 0 && fabsf(dx) < c->size / 2 && fabsf(dy) < c->size / 2 + 6) {
+        for (k = 0; k < g->nblocks && !a->has_hit; k++) {   /* punt crates */
+            const Block *bl = &g->block[k];
+            if (bl->crate && bl->hp > 0 && fx > bl->x - 10 && fx < bl->x + bl->w + 10 &&
+                fy > bl->y - 10 && fy < bl->y + bl->h + 10) {
                 a->has_hit = 1;
-                hurt_crate(g, c, 25, (dx * a->ay - dy * a->ax) * 0.0015f);
-                c->vy += a->ay * 6;
-                impact(g, fx, fy, 0x00E0B468u);
                 g->sfx |= SFX_PUNCH;
+                emit(g, FX_SPARK, fx, fy, 0x00FFE9A8u, 6, 7.0f, 2.0f, 12);
+                knock_crate(g, k, a->ax * 11.0f, a->ay * 11.0f - 5.0f, 24);
             }
         }
     }
@@ -1115,14 +1106,13 @@ static void explode(Game *g, float x, float y, int owner)
     for (k = 0; k < g->nblocks; k++) {
         Block *b = &g->block[k];
         float dx = x - clampf(x, b->x, b->x + b->w), dy = y - clampf(y, b->y, b->y + b->h);
-        if (dx * dx + dy * dy < 80 * 80) hurt_block(g, b, 80);
-    }
-    for (k = 0; k < g->ncrates; k++) {
-        Crate *c = &g->crate[k];
-        float dx = c->x - x, dy = c->y - y;
-        if (dx * dx + dy * dy < 160 * 160) {
-            c->vy += dy > 0 ? 8 : -8;
-            hurt_crate(g, c, 80, dx > 0 ? 0.11f : -0.11f);
+        if (!b->crate && dx * dx + dy * dy < 80 * 80) hurt_block(g, b, 80);
+        if (b->crate && b->hp > 0) {                /* crates go flying */
+            float cx = b->x + b->w / 2 - x, cy = b->y + b->h / 2 - y;
+            float d = sqrtf(cx * cx + cy * cy) + 0.01f;
+            if (d < 190)
+                knock_crate(g, k, cx / d * 16 * (1.3f - d / 190),
+                            cy / d * 16 * (1.3f - d / 190) - 7, d < 90 ? 80 : 30);
         }
     }
 }
@@ -1142,7 +1132,9 @@ static void fire(Game *g, int who)
     float h = (pl->duck && pl->grounded ? 42.0f : 80.0f) * PS;
     float sx = pl->x + pl->ax * 30 * PS, sy = pl->y - h + pl->ay * 30 * PS;
     float mx = pl->x + pl->ax * 62 * PS, my = pl->y - h - 2 + pl->ay * 62 * PS;
-    float speed = rocket ? 13.0f : w == W_GRENADE ? 14.0f : w == W_SNAKE ? 12.0f : 26.0f;
+    float speed = rocket ? 13.0f : w == W_GRENADE || w == W_HOLE ? 14.0f : w == W_SNAKE ? 12.0f : 26.0f;
+
+    if (w == W_SWORD || w == W_SPEAR) { melee(g, who); return; }
 
     for (k = 0; k < shots; k++) {
         float spread = shots > 1 ? (k - 2.5f) * 1.7f :
@@ -1156,8 +1148,8 @@ static void fire(Game *g, int who)
             b->life = shots > 1 ? 16 : 70;
             b->dmg = shots > 1 ? 13 : w == W_SMG ? 9 : w == W_PISTOL ? 27 : 0;
             b->kind = rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
-                      w == W_SNAKE ? B_SNAKE : B_LEAD;
-            if (b->kind == B_GRENADE || b->kind == B_SNAKE) b->vy -= 4.0f;  /* lob */
+                      w == W_SNAKE ? B_SNAKE : w == W_HOLE ? B_HOLE : B_LEAD;
+            if (b->kind >= B_GRENADE) b->vy -= 4.0f;  /* lob */
             b->owner = who;
             break;
         }
@@ -1193,11 +1185,250 @@ static int solid_at(const Game *g, float x, float y)
         if (b->hp > 0 && x > b->x && x < b->x + b->w && y > b->y && y < b->y + b->h)
             return 1;
     }
-    for (i = 0; i < g->ncrates; i++) {
-        float top = game_crate_top(&g->crate[i], x, 0);
-        if (top < 1e8f && y > top && y < top + g->crate[i].size) return 1;
-    }
     return 0;
+}
+
+static void knock_crate(Game *g, int i, float vx, float vy, int dmg)
+{
+    Block *b = &g->block[i];
+    int k;
+    if (!b->crate || b->hp <= 0) return;
+    if (b->hp <= dmg) { hurt_block(g, b, dmg); return; }
+    for (k = 0; k < MAX_LOOSE; k++) {
+        Loose *c = &g->loose[k];
+        if (c->live) continue;
+        c->live = 1;
+        c->hp = b->hp - dmg;
+        c->x = b->x + b->w / 2; c->y = b->y + b->h / 2;
+        c->vx = vx; c->vy = vy; c->ang = 0;
+        c->av = vx * 0.012f + (game_rand(g, 11) - 5) * 0.008f;
+        b->hp = 0;
+        return;
+    }
+    hurt_block(g, b, dmg);
+}
+
+/* Something underneath, or a neighbour on both sides holding it up. */
+static int crate_held(const Game *g, const Block *b)
+{
+    int i, left = 0, right = 0;
+    for (i = 0; i < g->nblocks; i++) {
+        const Block *o = &g->block[i];
+        if (o == b || o->hp <= 0) continue;
+        if (fabsf(o->y - (b->y + b->h)) < 6 &&
+            fminf(o->x + o->w, b->x + b->w) - fmaxf(o->x, b->x) > 10)
+            return 1;
+        if (fabsf(o->y - b->y) < 6) {
+            left |= fabsf(o->x + o->w - b->x) < 6;
+            right |= fabsf(o->x - (b->x + b->w)) < 6;
+        }
+    }
+    return left && right;
+}
+
+static void update_crates(Game *g)
+{
+    const float r = CRATE / 2;
+    int i, j;
+
+    for (i = 0; i < g->nblocks; i++) {      /* a few each frame is plenty */
+        Block *b = &g->block[i];
+        if (b->crate && b->hp > 0 && (i + g->frame) % 6 == 0 && !crate_held(g, b))
+            knock_crate(g, i, 0, 0.5f, 0);
+    }
+    for (i = 0; i < MAX_LOOSE; i++) {
+        Loose *c = &g->loose[i];
+        float prev, floor;
+        if (!c->live) continue;
+        c->vy = fminf(c->vy + 0.6f, 20.0f);
+        if (solid_at(g, c->x + c->vx + (c->vx > 0 ? r : -r), c->y)) c->vx *= -0.4f;
+        else c->x += c->vx;
+        prev = c->y;
+        c->y += c->vy;
+        c->ang += c->av;
+        if (c->y > KILL_Y) { c->live = 0; continue; }
+        if (fabsf(c->vx) + fabsf(c->vy) > 10)       /* a flying crate hurts */
+            for (j = 0; j < NPLAYERS; j++)
+                if (!g->pl[j].dead && !g->pl[j].ragdoll && body_hit(&g->pl[j], c->x, c->y, r - 8)) {
+                    damage(g, j, 12, c->vx, c->vy * 0.4f - 4);
+                    c->vx *= -0.3f;
+                    c->vy *= 0.5f;
+                }
+        floor = game_floor_below(g, c->x, prev);
+        if (c->vy <= 0 || floor >= KILL_Y || c->y + r < floor) continue;
+        c->y = floor - r;
+        if (c->vy > 15 && game_rand(g, 3) == 0) {   /* smashed to bits */
+            c->live = 0;
+            shatter(g, c->x - r, c->y - r, CRATE, CRATE);
+        } else if (c->vy > 6) {
+            c->vy *= -0.3f;
+            c->vx *= 0.6f;
+            c->av *= 0.6f;
+        } else {                                    /* at rest: solid again */
+            c->live = 0;
+            put_crate(g, c->x - r, floor - CRATE, c->hp);
+        }
+    }
+}
+
+/* Sword and spear: hits everything along the blade and knocks bullets down. */
+static void melee(Game *g, int who)
+{
+    Player *a = &g->pl[who];
+    int spear = a->weapon == W_SPEAR, i, j, k;
+    float reach = spear ? 108.0f : 80.0f, y0 = a->y - 80 * PS;
+    int hit[NPLAYERS] = { 0 };
+
+    a->punch_t = PUNCH_LEN;
+    a->cooldown = spear ? 30 : 22;
+    g->sfx |= SFX_JUMP;
+    if (spear) a->vx += a->ax * 7.0f;
+    for (k = 1; k <= 5; k++) {
+        float x = a->x + a->ax * reach * k / 5, y = y0 + a->ay * reach * k / 5;
+        for (j = 0; j < NPLAYERS; j++)
+            if (j != who && !hit[j] && !g->pl[j].dead && body_hit(&g->pl[j], x, y, 10)) {
+                hit[j] = 1;
+                impact(g, x, y, g->pl[j].color);
+                g->freeze = 4;
+                damage(g, j, spear ? 42 : 34, a->ax * 17.0f, a->ay * 14.0f - 7.0f);
+            }
+        for (i = 0; i < g->nblocks; i++) {
+            const Block *b = &g->block[i];
+            if (b->hp > 0 && x > b->x && x < b->x + b->w && y > b->y && y < b->y + b->h) {
+                if (b->crate) knock_crate(g, i, a->ax * 13.0f, a->ay * 13.0f - 5.0f, 30);
+            }
+        }
+        for (i = 0; i < MAX_BULLETS; i++) {
+            Bullet *b = &g->bullet[i];
+            if (b->life > 0 && b->kind == B_LEAD && b->owner != who &&
+                fabsf(b->x - x) < 26 && fabsf(b->y - y) < 30) {
+                b->life = 0;
+                emit(g, FX_SPARK, b->x, b->y, 0x00FFF3A8u, 8, 9.0f, 2.0f, 12);
+            }
+        }
+    }
+    if (--a->ammo <= 0) {
+        a->weapon = W_NONE;
+        emit(g, FX_SQUARE, a->x + a->ax * 40, y0, 0x00303440u, 8, 5.0f, 5.0f, 40);
+    }
+}
+
+/* Everything nearby spirals in; the middle chews; then it spits them out. */
+static void update_hole(Game *g)
+{
+    float x = g->hole.x, y = g->hole.y;
+    int i, last;
+
+    if (g->hole.t <= 0) return;
+    last = --g->hole.t == 0;
+    if (g->shake < 4) g->shake = 4;
+    emit(g, FX_DOT, x + game_rand(g, 300) - 150, y + game_rand(g, 300) - 150,
+         0x00B070FFu, 1, 1.0f, 5.0f, 16);
+    for (i = 0; i < NPLAYERS; i++) {
+        Player *p = &g->pl[i];
+        float dx = x - p->p[P_HIP].x, dy = y - p->p[P_HIP].y;
+        float d = sqrtf(dx * dx + dy * dy) + 1.0f;
+        if (p->out || d > 380) continue;
+        if (!p->ragdoll) { p->hang = 0; knock_down(p, 0, -5); }
+        p->rag_t = 0;
+        if (last)
+            shove_body(p, -dx / d * 20, -dy / d * 16 - 8);
+        else
+            shove_body(p, dx / d * 1.5f - dy / d * 0.5f, dy / d * 1.5f + dx / d * 0.5f - 0.5f);
+        if (!p->dead && d < 55 && g->hole.t % 8 == 0) {
+            p->hp -= 7;
+            p->hurt_t = 7;
+            if (p->hp <= 0) damage(g, i, 1, 0, -8);
+        }
+    }
+    for (i = 0; i < g->nblocks; i++) {
+        const Block *b = &g->block[i];
+        float dx = x - b->x - b->w / 2, dy = y - b->y - b->h / 2;
+        if (b->crate && b->hp > 0 && dx * dx + dy * dy < 220.0f * 220 && (i + g->frame) % 5 == 0)
+            knock_crate(g, i, dx * 0.03f, dy * 0.03f - 3, 0);
+    }
+    for (i = 0; i < MAX_LOOSE; i++) {
+        Loose *c = &g->loose[i];
+        float dx = x - c->x, dy = y - c->y, d = sqrtf(dx * dx + dy * dy) + 1.0f;
+        if (c->live && d < 380) {
+            c->vx += dx / d * 1.3f; c->vy += dy / d * 1.3f - 0.4f;
+            c->vx *= 0.96f;
+        }
+    }
+    for (i = 0; i < MAX_DROPS; i++) {
+        Drop *d = &g->drop[i];
+        if (d->type != W_NONE && fabsf(d->x - x) < 300 && fabsf(d->y - y) < 300) {
+            d->x += (x - d->x) * 0.05f;
+            d->y += (y - d->y) * 0.05f;
+        }
+    }
+}
+
+/* Spikes, pistons and the boulder. */
+static void update_hazards(Game *g)
+{
+    int i, j, k;
+
+    for (i = 0; i < g->nspikes; i++) {
+        Spike *s = &g->spike[i];
+        int deadly = 1;
+        if (s->crush) {     /* rattle, slam, rest, haul back up */
+            int t = (g->round_t + 340 - s->phase) % 320;
+            float low = t < 50 ? 0 : t < 62 ? (t - 50) / 12.0f : t < 120 ? 1 :
+                        t < 170 ? 1 - (t - 120) / 50.0f : 0;
+            if (g->round_t < 150) low = 0;
+            s->h = 640 + low * 360 + (t > 20 && t < 50 ? (t & 2) * 4 : 0);
+            deadly = t >= 52 && t < 110;
+            if (g->round_t > 150 && t == 61) { g->shake = 12; g->sfx |= SFX_SMASH; }
+        }
+        for (j = 0; j < NPLAYERS && deadly; j++) {
+            Player *p = &g->pl[j];
+            if (p->dead) continue;
+            for (k = 0; k < NPOINTS; k++) {
+                float x = p->p[k].x, y = p->p[k].y;
+                if (x > s->x && x < s->x + s->w && y > s->y && y < s->y + s->h) {
+                    impact(g, x, y, p->color);
+                    damage(g, j, 999, 0, s->dir == 0 ? -12.0f : 4.0f);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (g->stage != STAGE_BOULDER || g->over_t > 0) return;
+    if (g->round_t >= BALL_FIRST && (g->round_t - BALL_FIRST) % 660 == 0) {
+        g->ball.warn = 100;                         /* the ground starts to shake */
+        g->ball.count++;
+        g->sfx |= SFX_RUMBLE;
+    }
+    if (g->ball.warn > 0) {
+        if (g->shake < 5) g->shake = 5;
+        if (g->ball.warn == 50) g->sfx |= SFX_RUMBLE;
+        if (g->frame % 4 == 0)
+            emit(g, FX_SMOKE, (float)(game_rand(g, 1500) - 750), GROUND_Y, 0x00807468u, 1, 1.5f, 10.0f, 24);
+        if (--g->ball.warn == 0) {
+            float dir = g->ball.count & 1 ? 1.0f : -1.0f;
+            g->ball.on = 1;
+            g->ball.x = -dir * 1050;
+            g->ball.vx = dir * 8.0f;
+        }
+    }
+    if (!g->ball.on) return;
+    g->ball.x += g->ball.vx;
+    if (g->shake < 8) g->shake = 8;
+    if (g->frame % 40 == 0) g->sfx |= SFX_RUMBLE;
+    for (j = 0; j < NPLAYERS; j++) {
+        Player *p = &g->pl[j];
+        if (p->out) continue;
+        for (k = 0; k < NPOINTS; k++) {
+            float dx = p->p[k].x - g->ball.x, dy = p->p[k].y - (GROUND_Y - BALL_R);
+            if (dx * dx + dy * dy < (BALL_R + 4) * (BALL_R + 4)) {
+                if (!p->dead) damage(g, j, 999, g->ball.vx * 2, -10);
+                break;
+            }
+        }
+    }
+    if (fabsf(g->ball.x) > 1060) g->ball.on = 0;
 }
 
 /* Grenades bounce until the fuse runs out; snake eggs hatch where they land. */
@@ -1219,6 +1450,14 @@ static void update_lob(Game *g, Bullet *b)
     } else {
         b->y += b->vy;
     }
+    if (b->kind == B_HOLE) {                        /* opens where it stops */
+        if (b->life < 40 || solid_at(g, b->x, b->y + 6)) {
+            g->hole.x = b->x; g->hole.y = b->y - 40;
+            g->hole.t = 170; g->hole.owner = b->owner;
+            g->sfx |= SFX_RUMBLE;
+            b->life = 0;
+        }
+    }
     if (b->kind == B_GRENADE) {
         int touch = 0;
         for (j = 0; j < NPLAYERS; j++)
@@ -1239,7 +1478,7 @@ static void update_bullets(Game *g)
         Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
         b->life--;
-        if (b->kind == B_GRENADE || b->kind == B_SNAKE) {
+        if (b->kind >= B_GRENADE) {
             update_lob(g, b);
             continue;
         }
@@ -1277,17 +1516,6 @@ static void update_bullets(Game *g)
                     if (b->kind != B_ROCKET) hurt_block(g, bl, b->dmg);
                 }
             }
-            for (k = 0; k < g->ncrates && !hit; k++) {
-                Crate *c = &g->crate[k];
-                float dx = b->x - c->x, dy = b->y - c->y;
-                float ca = cosf(c->ang), sa = sinf(c->ang);
-                if (c->hp > 0 && fabsf(dx * ca + dy * sa) < c->size / 2 &&
-                    fabsf(dy * ca - dx * sa) < c->size / 2) {
-                    hit = 1;
-                    if (b->kind != B_ROCKET)
-                        hurt_crate(g, c, b->dmg, (dx * b->vy - dy * b->vx) * 0.00005f);
-                }
-            }
             if (hit) {
                 if (b->kind == B_ROCKET) explode(g, b->x, b->y, b->owner);
                 else emit(g, FX_SPARK, b->x, b->y, 0x00FFF3A8u, 6, 8.0f, 2.0f, 10);
@@ -1306,9 +1534,10 @@ static void update_drops(Game *g)
         int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
         for (i = 0; i < n; i++) {
             int type = W_PISTOL + game_rand(g, NWEAPONS - 1);
+            if (type == W_HOLE && game_rand(g, 2)) type = W_SWORD;
             add_drop(g, type, AMMO[type],
-                     (float)(game_rand(g, g->stage == STAGE_PIT ? 480 : 900) -
-                             (g->stage == STAGE_PIT ? 240 : 450)), -560.0f - game_rand(g, 220), 0, 3);
+                     (float)(game_rand(g, g->stage == STAGE_PIT ? 700 : 1200) -
+                             (g->stage == STAGE_PIT ? 350 : 600)), -560.0f - game_rand(g, 220), 0, 3);
         }
         g->drop_timer = 110 + game_rand(g, 240);
     }
@@ -1332,14 +1561,6 @@ static void update_drops(Game *g)
                 d->vx *= 0.8f;
             }
         }
-        for (k = 0; k < g->ncrates; k++) {
-            float top = game_crate_top(&g->crate[k], d->x, 0);
-            if (d->vy >= 0 && prev <= top + 12 && d->y >= top) {
-                d->y = top;
-                d->vy = 0;
-                d->vx *= 0.8f;
-            }
-        }
         if (d->y > KILL_Y) { d->type = W_NONE; continue; }
         if (d->hot > 0) {                           /* a thrown gun hurts */
             d->hot--;
@@ -1349,7 +1570,8 @@ static void update_drops(Game *g)
                     continue;
                 impact(g, d->x, d->y, g->pl[j].color);
                 g->freeze = 4;
-                damage(g, j, 15, d->vx * 0.8f, -7);
+                damage(g, j, d->type == W_SPEAR ? 45 : d->type == W_SWORD ? 30 : 15,
+                       d->vx * 0.8f, -7);
                 d->vx *= -0.3f;
                 d->hot = 0;
                 break;
@@ -1380,13 +1602,13 @@ static void update_laser(Game *g)
 {
     int i;
     int sudden = g->round_t > SUDDEN_DEATH;
-    if ((g->stage != STAGE_CRATES && g->stage != STAGE_ARENA && !sudden) || g->over_t > 0) { g->laser_t = 0; return; }
+    if (!sudden || g->over_t > 0) { g->laser_t = 0; return; }
 
     if (g->round_t < 150) return;          /* a moment to get moving */
 
     if (g->laser_t > 0) {
         g->laser_t--;
-    } else if (game_rand(g, sudden ? 40 : 260) == 0) {
+    } else if (game_rand(g, 40) == 0) {
         i = game_rand(g, NPLAYERS);
         if (!g->pl[i].dead) {
             g->laser_x = g->pl[i].x;
@@ -1408,10 +1630,6 @@ static void update_laser(Game *g)
             if (g->laser_x > b->x && g->laser_x < b->x + b->w)
                 hurt_block(g, b, 80);
         }
-    if (g->laser_t == 1)
-        for (i = 0; i < g->ncrates; i++)
-            if (fabsf(g->laser_x - g->crate[i].x) < g->crate[i].size / 2)
-                hurt_crate(g, &g->crate[i], 90, 0.1f);
 }
 
 static void hurt_snake(Game *g, Snake *s, int dmg)
@@ -1465,7 +1683,7 @@ static void update_snakes(Game *g)
             s->vx = -s->vx;
         else
             s->x += s->vx;
-        if (g->stage == STAGE_PIT && s->y > 300) s->x = clampf(s->x, -268, 268);
+        if (g->stage == STAGE_PIT && s->y > 300) s->x = clampf(s->x, -378, 378);
         if (prey >= 0 && best < 30 && s->bite == 0 &&
             fabsf(g->pl[prey].p[P_FOOT_L].y - s->y) < 40) {
             Player *p = &g->pl[prey];
@@ -1571,9 +1789,9 @@ static void update_camera(Game *g, int sw, int sh)
         y0 = fminf(y0, y); y1 = fmaxf(y1, y);
     }
     if (x0 > x1) return;
-    zx = sw / (x1 - x0 + 620);
+    zx = sw / (x1 - x0 + 560);
     zy = sh / (y1 - y0 + 480);
-    tz = clampf(zx < zy ? zx : zy, 0.6f * base, 1.05f * base);
+    tz = clampf(zx < zy ? zx : zy, 0.55f * base, 1.05f * base);
 
     g->cam.x += ((x0 + x1) * 0.5f - g->cam.x) * 0.08f;
     g->cam.y += ((y0 + y1) * 0.5f - 60 - g->cam.y) * 0.08f;
@@ -1701,6 +1919,9 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     update_laser(g);
     update_snakes(g);
     update_lava(g);
+    update_crates(g);
+    update_hole(g);
+    update_hazards(g);
     update_parts(g);
     for (i = 0; i < NPLAYERS; i++)
         for (j = i + 1; j < NPLAYERS; j++)

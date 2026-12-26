@@ -74,6 +74,55 @@ static void cycle(Menu *m, int who, int step)
     m->color[who] = c;
 }
 
+#define FLAP_OPEN 2.3f
+#define FLAP_LEN  (BOX_HALF + 6)
+
+/* Cardboard is springy: hit it and it swings, wobbles and settles. */
+static unsigned int box_physics(Menu *m)
+{
+    static const int LIMB[] = { P_HEAD, P_HIP, P_HAND_L, P_HAND_R, P_FOOT_L, P_FOOT_R };
+    const Player *pl = &m->room.pl[0];
+    unsigned int sfx = 0;
+    int i, k, side;
+
+    for (i = 0; i < NBOXES; i++) {
+        float cx = game_box_x[i], top = ROOM_FLOOR - BOX_HIGH;
+        for (k = 0; k < 6; k++) {
+            float px = pl->p[LIMB[k]].x, py = pl->p[LIMB[k]].y;
+            float vx = px - pl->old[LIMB[k]].x, vy = py - pl->old[LIMB[k]].y;
+            float power = pl->punch_t > 6 || pl->dash_t > 0 ? 2.6f : 1.0f;
+            if (fabsf(vx) + fabsf(vy) < 1.0f) continue;
+            for (side = -1; side <= 1; side += 2) {
+                int f = side > 0;
+                float ang = FLAP_OPEN + m->flap[i][f];
+                float dx = -side * cosf(ang), dy = -sinf(ang);    /* along the flap */
+                float hx = cx + side * FLAP_LEN;
+                float u = (px - hx) * dx + (py - top) * dy;
+                float off = fabsf((px - hx) * dy - (py - top) * dx);
+                if (u < 4 || u > FLAP_LEN + 10 || off > 16) continue;
+                /* how much of the blow turns the hinge */
+                m->flap_v[i][f] += (vx * side * sinf(ang) - vy * cosf(ang)) * 0.011f * power;
+                if (power > 1) m->wob_v[i] += vx * 0.004f;
+                if (fabsf(vx) + fabsf(vy) > 8) sfx |= SFX_JUMP;
+            }
+            if (fabsf(px - cx) < FLAP_LEN + 8 && py > top && py < ROOM_FLOOR &&
+                (fabsf(vx) > 3 || vy > 6)) {                      /* bumped */
+                m->wob_v[i] += vx * 0.0022f * power + (px < cx ? vy : -vy) * 0.0006f;
+                if (power > 1) sfx |= SFX_PUNCH;
+            }
+        }
+        for (k = 0; k < 2; k++) {
+            m->flap_v[i][k] = fmaxf(-0.35f, fminf(0.35f, m->flap_v[i][k]));
+            m->flap_v[i][k] = (m->flap_v[i][k] - m->flap[i][k] * 0.022f) * 0.95f;
+            m->flap[i][k] = fmaxf(-2.2f, fminf(1.3f, m->flap[i][k] + m->flap_v[i][k]));
+        }
+        m->wob_v[i] = fmaxf(-0.05f, fminf(0.05f, m->wob_v[i]));
+        m->wob_v[i] = (m->wob_v[i] - m->wob[i] * 0.08f) * 0.9f;
+        m->wob[i] = fmaxf(-0.28f, fminf(0.28f, m->wob[i] + m->wob_v[i]));
+    }
+    return sfx;
+}
+
 static unsigned int room_update(Menu *m, const Input *play)
 {
     const Player *pl = &m->room.pl[0];
@@ -90,6 +139,8 @@ static unsigned int room_update(Menu *m, const Input *play)
     } else {
         game_room_update(&m->room, play);
     }
+    unsigned int sfx = box_physics(m);
+
     if (m->pop_t > 0) m->pop_t--;
     else if (pl->grounded && !pl->ragdoll && pl->y > ROOM_FLOOR - 8)
         for (i = 0; i < NBOXES; i++)
@@ -97,9 +148,10 @@ static unsigned int room_update(Menu *m, const Input *play)
                 m->box = i;
                 m->lid_t = 0;
                 m->screen = SCREEN_CLOSING;
-                return m->room.sfx | SFX_SMASH;
+                m->wob_v[i] = 0.05f;
+                return m->room.sfx | sfx | SFX_SMASH;
             }
-    return m->room.sfx;
+    return m->room.sfx | sfx;
 }
 
 unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *g)
@@ -189,25 +241,42 @@ static void puppet(const Surface *s, float x, float y, float k, uint32_t c, floa
     draw_disc(s, x + w * 0.6f, y - 82 * k, 13 * k, c);
 }
 
+/* A box point, leaned over by the wobble around the middle of its foot. */
+static Vec lean(const Surface *s, const Camera *c, float cx, float wob, float x, float y)
+{
+    float dx = x - cx, dy = y - ROOM_FLOOR, ca = cosf(wob), sa = sinf(wob);
+    return render_point(s, c, cx + dx * ca - dy * sa, ROOM_FLOOR + dx * sa + dy * ca);
+}
+
+static void panel_quad(const Surface *s, const Camera *c, float cx, float wob,
+                       float x0, float y0, float x1, float y1, uint32_t col)
+{
+    Vec v[4];
+    v[0] = lean(s, c, cx, wob, x0, y0);
+    v[1] = lean(s, c, cx, wob, x1, y0);
+    v[2] = lean(s, c, cx, wob, x1, y1);
+    v[3] = lean(s, c, cx, wob, x0, y1);
+    draw_quad(s, v, col);
+}
+
 /* A cardboard box, drawn over the fighter's legs; lid 0 = open, 1 = shut. */
-static void cardboard(const Surface *s, const Camera *c, int i, float lid)
+static void cardboard(const Surface *s, const Camera *c, const Menu *m, int i, float lid)
 {
     static const char *const LABEL[NBOXES] = { "PLAY", "OPTIONS", "EXIT" };
-    float x = game_box_x[i], h = BOX_HALF + 6, top = ROOM_FLOOR - BOX_HIGH;
-    Vec a = render_point(s, c, x - h, top), b = render_point(s, c, x + h, ROOM_FLOOR);
-    int e = (int)(4 * c->zoom), px = (int)(2.3f * c->zoom), side;
+    float x = game_box_x[i], h = FLAP_LEN, top = ROOM_FLOOR - BOX_HIGH, wob = m->wob[i];
+    int px = (int)(2.3f * c->zoom), side;
     float thick = 4.0f * c->zoom;
+    Vec mid;
 
-    draw_box(s, (int)a.x, (int)a.y, (int)b.x, (int)b.y, 0x00694722u);
-    draw_box(s, (int)a.x + e, (int)a.y + e, (int)b.x - e, (int)b.y - e, 0x00B98A52u);
-    draw_box(s, (int)(a.x + b.x) / 2 - 2 * e, (int)a.y, (int)(a.x + b.x) / 2 + 2 * e,
-             (int)a.y + 3 * e, 0x00D8C08Au);
-    draw_text(s, (int)(a.x + b.x) / 2, (int)(a.y + b.y) / 2 - 2 * px, px < 1 ? 1 : px,
-              LABEL[i], 0x00FFF4DCu);
+    panel_quad(s, c, x, wob, x - h, top, x + h, ROOM_FLOOR, 0x00694722u);
+    panel_quad(s, c, x, wob, x - h + 4, top + 4, x + h - 4, ROOM_FLOOR - 4, 0x00B98A52u);
+    panel_quad(s, c, x, wob, x - 8, top, x + 8, top + 12, 0x00D8C08Au);
+    mid = lean(s, c, x, wob, x, (top + ROOM_FLOOR) * 0.5f);
+    draw_text(s, (int)mid.x, (int)mid.y - 2 * px, px < 1 ? 1 : px, LABEL[i], 0x00FFF4DCu);
     for (side = -1; side <= 1; side += 2) {         /* the two flaps */
-        float ang = (1.0f - lid) * 2.3f;            /* 0 = flat across the top */
+        float ang = (1.0f - lid) * (FLAP_OPEN + m->flap[i][side > 0]);
         float hx = x + side * h, ex = hx - side * cosf(ang) * h, ey = top - sinf(ang) * h;
-        Vec p = render_point(s, c, hx, top), q = render_point(s, c, ex, ey);
+        Vec p = lean(s, c, x, wob, hx, top), q = lean(s, c, x, wob, ex, ey);
         draw_line(s, p.x, p.y, q.x, q.y, thick + 1, 0x00694722u);
         draw_line(s, p.x, p.y, q.x, q.y, thick - 1, 0x00C99A60u);
     }
@@ -227,7 +296,7 @@ static void room_render(const Surface *s, const Menu *m)
             lid = m->screen == SCREEN_CLOSING ? (float)m->lid_t / LID_TIME : 1.0f;
         else if (i == m->box && m->pop_t > 20)
             lid = (m->pop_t - 20) / 20.0f;
-        cardboard(s, &c, i, lid);
+        cardboard(s, &c, m, i, lid);
     }
     if (m->screen == SCREEN_ROOM || m->screen == SCREEN_CLOSING) {
         draw_text(s, s->w / 2, s->h / 9, s->h / 55, "STICK ARENA", 0x00FF5C57u);

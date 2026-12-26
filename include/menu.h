@@ -20,6 +20,8 @@ typedef struct {
     uint32_t frame;
     int box, lid_t, pop_t;          /* box in use; lid animation; just left */
     int flying;                     /* still in the air after popping out */
+    float flap[NBOXES][2], flap_v[NBOXES][2];  /* swing away from open */
+    float wob[NBOXES], wob_v[NBOXES];           /* the box rocking */
     Game room;
 } Menu;
 

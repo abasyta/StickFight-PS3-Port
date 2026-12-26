@@ -16,6 +16,7 @@
 #include "win_bin.h"
 #include "zap_bin.h"
 #include "beep_bin.h"
+#include "rumble_bin.h"
 
 #define VOICES 12
 #define LEAD    9          /* blocks kept ahead of the hardware */
@@ -93,6 +94,7 @@ void audio_update(unsigned int m)
     if (m & SFX_WIN)     play(win_bin, win_bin_size, 0.5f);
     if (m & SFX_ZAP)     play(zap_bin, zap_bin_size, 0.6f);
     if (m & SFX_BEEP)    play(beep_bin, beep_bin_size, 0.8f);
+    if (m & SFX_RUMBLE)  play(rumble_bin, rumble_bin_size, 0.95f);
 
     reading = *(volatile u64 *)(u64)cfg.readIndex;
     ring = (float *)(u64)cfg.audioDataStart;

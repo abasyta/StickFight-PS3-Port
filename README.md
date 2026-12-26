@@ -21,9 +21,14 @@ Start pauses a match.
 - Select: skip to the next stage
 
 Any fighter without a controller is played by the computer.
-Weapons drop from the sky (pistol, shotgun, rocket, SMG, grenades, snake gun);
-getting hit knocks yours out of your hand. Eight stages, including raining
-snakes and rising lava. Last one standing wins the round.
+Weapons drop from the sky, random each time: pistol, shotgun, rocket, SMG,
+grenades, snake gun, sword, spear and black hole. Getting hit knocks yours
+out of your hand. Last one standing wins the round.
+
+## Stages
+Ice, warehouse (stacked crates that fall and fly), spikes, chains, big ball
+(get into a hole and hold Down), forest, crate towers, snake pit, arena,
+crushers, factory, snake rain, rising lava.
 
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).

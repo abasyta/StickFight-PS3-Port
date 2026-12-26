@@ -54,6 +54,8 @@ save('jump',    [v * .5 for v in burst(.12, 5, .08)])
 save('smash',   drive(mix(synth(.55, lambda t, x: noise() * math.exp(-6 * x) * (1 if int(t * 38) % 3 else .2)), sweep(.3, 95, 35, 3)), 1.8))
 save('boom',    drive(mix(burst(1.3, 4.5, .07), sweep(1.0, 70, 22, 2.5), burst(.18, 4, .5)), 3.5))
 save('pickup',  mix(burst(.04, 6, .9), sweep(.05, 320, 180, 3)) + [0.0] * 900 + mix(burst(.07, 7, .6), sweep(.09, 210, 120, 4)))
+save('rumble',  drive(mix(lowpass(synth(1.1, lambda t, x: noise() * math.sin(math.pi * x) * (1 if int(t * 19) % 2 else .45)), .05),
+                      sweep(1.1, 52, 36, 1.0)), 3.0))
 drum = drive(mix(sweep(.28, 120, 48, 4), burst(.06, 6, .3)), 2.0)
 save('beep',    drum)
 save('win',     drum + drum + mix(drum, burst(.9, 4, .25), sweep(.9, 75, 40, 2)))

@@ -1,84 +1,86 @@
-/* Nothing may fall through a crate: drop a fighter on one in many ways. */
+/* Crates: stacks stand still, fall when undermined, and hold a fighter. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "game.h"
 
+static Game g;
+static Input in[NPLAYERS];
+
+static void load(int stage)
+{
+    int i;
+    game_init(&g);
+    g.round = stage;
+    game_next_round(&g);
+    g.count = 0;
+    for (i = 0; i < NPLAYERS; i++) { g.pl[i].dead = 1; in[i].human = 1; }
+    g.over_t = 1;                       /* nothing ends the round */
+}
+
+static void run(int n)
+{
+    while (n--) { g.over_t = 1; g.drop_timer = 1000000; game_update(&g, in, 1280, 720); }
+}
+
+static int crates(int *loose)
+{
+    int i, n = 0;
+    *loose = 0;
+    for (i = 0; i < g.nblocks; i++) n += g.block[i].crate && g.block[i].hp > 0;
+    for (i = 0; i < MAX_LOOSE; i++) *loose += g.loose[i].live;
+    return n;
+}
+
 int main(void)
 {
-    static Game g;
-    static Input in[NPLAYERS];
-    static const float ANG[] = { 0, 0.2f, 0.45f, 0.78f, 1.1f, 1.4f, -0.3f, -0.7f };
-    int a, off, h, k, f, tries = 0, through = 0, i;
+    static const int STAGE[2] = { STAGE_CRATES, STAGE_TOWERS };
+    int s, i, k, loose, fails = 0, drops = 0;
 
-    for (i = 0; i < NPLAYERS; i++) in[i].human = 1;
-    for (a = 0; a < 8; a++)
-    for (off = -52; off <= 52; off += 4)
-    for (h = 20; h <= 260; h += 30) {
-        Player *p;
-        Crate *c;
-        int landed = 0;
-        game_init(&g);
-        g.round = 1;                            /* next round: crate stage */
-        for (i = 1; i < NPLAYERS; i++) g.pl[i].dead = 1;
-        g.over_t = 1000;
-        g.count = 0;
-        game_update(&g, in, 1280, 720);
-        g.drop_timer = 1000000;
-        g.count = 0;
-        c = &g.crate[3];
-        c->ang = ANG[a];
-        p = &g.pl[0];
-        p->x = c->x + off; p->y = c->y - 80 - h; p->vx = p->vy = 0;
-        p->grounded = 0;
-        game_pose(p, p->p);
-        for (k = 0; k < NPOINTS; k++) p->old[k] = p->p[k];
-        tries++;
-        for (f = 0; f < 60 && !landed; f++) {
-            game_update(&g, in, 1280, 720);
-            landed = p->grounded || p->ragdoll;
-            /* feet deep inside the crate, or already under it */
-            if (p->y > c->y + 20 && fabsf(p->x - c->x) < 40) break;
-        }
-        if (!landed) through++;
-    }
-    /* a jump that arrives slightly low, sideways, onto a turning crate */
-    for (a = 0; a < 8; a++)
-    for (off = -1; off <= 1; off += 2)
-    for (h = 2; h <= 30; h += 4)
-    for (k = -2; k <= 2; k++) {
-        Player *p;
-        Crate *c;
-        int j;
-        game_init(&g);
-        g.round = 1;
-        for (i = 1; i < NPLAYERS; i++) g.pl[i].dead = 1;
-        g.over_t = 1000;
-        g.count = 0;
-        game_update(&g, in, 1280, 720);
-        g.drop_timer = 1000000;
-        g.count = 0;
-        c = &g.crate[3];
-        c->ang = ANG[a];
-        c->av = k * 0.05f;
-        p = &g.pl[0];
-        p->x = c->x - off * 74;
-        p->y = game_crate_top(c, c->x - off * 40, 0) + h;
-        p->vx = off * 7.0f; p->vy = 1; p->grounded = 0;
-        game_pose(p, p->p);
-        for (j = 0; j < NPOINTS; j++) p->old[j] = p->p[j];
-        in[0].move = (float)off;
-        tries++;
-        game_update(&g, in, 1280, 720);
-        for (f = 0; f < 8 && !p->grounded; f++) game_update(&g, in, 1280, 720);
-        in[0].move = 0;
-        /* bouncing off the side is fine; sinking into or through it is not */
-        if (!p->grounded && fabsf(p->x - c->x) < c->size / 2 + 14) {
-            through++;
-            if (through < 9) printf("fail ang %.2f side %d low %d spin %d: x %.0f y %.0f crate %.0f %.0f\n", ANG[a], off, h, k, p->x - c->x, p->y - c->y, c->x, c->y);
-        }
+    for (s = 0; s < 2; s++) {
+        int before, after;
+        load(STAGE[s]);
+        before = crates(&loose);
+        run(600);
+        after = crates(&loose);
+        printf("stage %d: %d crates, %d after waiting, %d loose\n", STAGE[s], before, after, loose);
+        if (before != after || loose) fails++;
+
+        /* kick out the whole bottom row: the rest must fall and come to rest */
+        for (i = 0; i < g.nblocks; i++)
+            if (g.block[i].crate && g.block[i].y > 420 - CRATE - 1) g.block[i].hp = 0;
+        run(900);
+        after = crates(&loose);
+        printf("  undermined: %d standing, %d still loose\n", after, loose);
+        if (loose || after == 0) fails++;
+        for (i = 0; i < g.nblocks; i++)         /* none inside another */
+            for (k = i + 1; k < g.nblocks; k++) {
+                const Block *a = &g.block[i], *b = &g.block[k];
+                if (a->hp <= 0 || b->hp <= 0 || !a->crate || !b->crate) continue;
+                if (fabsf(a->x - b->x) < CRATE - 24 && fabsf(a->y - b->y) < CRATE - 24) {
+                    printf("  overlap at %.0f %.0f\n", a->x, a->y);
+                    fails++;
+                }
+            }
     }
 
-    printf("crate landings: %d tries, %d fell through\n", tries, through);
-    return through != 0;
+    /* fighters dropped from any height land on the crates, never inside */
+    for (i = -600; i <= 600; i += 12)
+        for (k = 60; k <= 400; k += 68) {
+            Player *p;
+            int f, q;
+            float top;
+            load(STAGE_CRATES);
+            p = &g.pl[0];
+            p->dead = 0;
+            top = game_floor_below(&g, (float)i, -100);
+            p->x = (float)i; p->y = top - k; p->vx = p->vy = 0; p->grounded = 0;
+            game_pose(p, p->p);
+            for (q = 0; q < NPOINTS; q++) p->old[q] = p->p[q];
+            drops++;
+            for (f = 0; f < 90 && !p->grounded && !p->ragdoll; f++) run(1);
+            if (p->y > 421) { fails++; printf("fell through at x %d h %d\n", i, k); }
+        }
+    printf("%d landings, %d failures\n", drops, fails);
+    return fails != 0;
 }

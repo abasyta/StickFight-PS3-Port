@@ -38,52 +38,30 @@ void bot_think(Game *g, int me, Input *out)
 
     dx = tx - p->x;
     dy = ty - p->y;
+    if (dx > 45) out->move = 1;
+    else if (dx < -45) out->move = -1;
 
-    if (fabsf(dx) > (enemy >= 0 ? (p->weapon ? 260 : 55) : 8))
-        out->move = dx > 0 ? 1.0f : -1.0f;
-    else if (enemy >= 0 && (dx > 0 ? 1 : -1) != p->dir)
-        out->move = dx > 0 ? 0.3f : -0.3f;              /* turn to face */
-
-    /* getting between levels: floor (300), side ledges (130), top ledge (-40) */
-    if (g->stage == STAGE_PIT && p->y > 300 && (p->weapon != W_NONE || p->hp < 60)) {
-        out->move = p->x < 0 ? -1.0f : 1.0f;        /* run for the wall and climb */
-        if (fabsf(p->x) > 230) out->jump = !p->prev_jump || p->vy < 0;
-    } else if (g->stage == STAGE_LAVA) {
-        /* head for the next ledge up once the lava gets close */
-        if (g->lava - p->y < 200 || dy < -60) {
-            float best_x = 0, best_y = -1e9f;
-            for (i = 3; i < g->nblocks; i++) {
-                const Block *b = &g->block[i];
-                float cx = b->x + b->w / 2;
-                if (b->hp > 0 && b->y < p->y - 40 && b->y > best_y &&
-                    fabsf(cx - p->x) < 420) { best_y = b->y; best_x = cx; }
-            }
-            if (best_y > -1e8f) {
-                if (fabsf(best_x - p->x) > 40) out->move = best_x > p->x ? 1.0f : -1.0f;
-                if (p->grounded && fabsf(best_x - p->x) < 170) out->jump = !p->prev_jump;
-            }
+    if (p->grounded && dy < -60) {      /* find a step on the way up */
+        float best_cost = 1e9f, gx = 0;
+        int found = 0;
+        for (i = 0; i < g->nblocks; i++) {
+            const Block *bl = &g->block[i];
+            float x, cost;
+            if (bl->hp <= 0 || bl->y > p->y - 30 || bl->y < p->y - 190) continue;
+            x = tx < bl->x + 14 ? bl->x + 14 : tx > bl->x + bl->w - 14 ? bl->x + bl->w - 14 : tx;
+            if (bl->x + bl->w - bl->x < 28) x = bl->x + bl->w / 2;
+            cost = fabsf(x - p->x) + fabsf(x - tx) * 0.5f;
+            if (cost < best_cost) { best_cost = cost; gx = x; found = 1; }
         }
-    } else if (g->stage >= STAGE_PIT) {
-        if (p->grounded && dy < -60 && game_rand(g, 8) == 0) out->jump = 1;
-    } else if (p->grounded && dy < -60) {
-        if (p->y > 200) {                       /* floor -> nearest side ledge */
-            float goal = tx < 0 ? -340.0f : 340.0f;
-            if (fabsf(goal - p->x) > 70)
-                out->move = goal > p->x ? 1.0f : -1.0f;
-            else
-                out->jump = game_rand(g, 6) == 0;
-        } else {                                /* side ledge -> top ledge */
-            out->move = p->x > 0 ? -1.0f : 1.0f;
-            if (fabsf(p->x) < 300)
-                out->jump = 1;
+        if (found) {
+            if (fabsf(gx - p->x) > 30) out->move = gx > p->x ? 1.0f : -1.0f;
+            if (fabsf(gx - p->x) < 150 && game_rand(g, 5) == 0) out->jump = !p->prev_jump;
         }
-    } else if (p->grounded && dy > 60 && p->y < 250) {
-        /* step off the ledge we are standing on */
-        if (p->y < 50) out->move = p->x >= 0 ? 1.0f : -1.0f;
-        else           out->move = p->x > 0 ? -1.0f : 1.0f;
-    } else if (!p->grounded && dy < -20) {
-        out->move = p->y > 140 ? 0.0f : (p->x > 0 ? -1.0f : 1.0f);
+    } else if (p->grounded && dy > 60 && fabsf(dx) < 60) {
+        out->move = (game_rand(g, 2) || p->x > 0) ? -1.0f : 1.0f;
     }
+    if (p->grounded && out->move != 0 && fabsf(p->vx) < 0.5f && game_rand(g, 6) == 0)
+        out->jump = !p->prev_jump;      /* something in the way */
 
     /* gaps: jump them if there is ground beyond, otherwise stay put */
     if (p->grounded && out->move != 0) {
@@ -128,11 +106,26 @@ void bot_think(Game *g, int me, Input *out)
             out->down = 1;
     }
 
+    /* boulder coming: get into a hole and keep your head down */
+    if (g->stage == STAGE_BOULDER && (g->ball.warn > 0 || g->ball.on)) {
+        float hx = (me % 3 - 1) * 300.0f, off = hx - p->x;
+        out->move = off > 14 ? 1.0f : off < -14 ? -1.0f : off / 40.0f;
+        out->jump = p->grounded && p->y > GROUND_Y - 4 && p->y < GROUND_Y + 4 &&
+                    fabsf(off) > 60 && game_rand(g, 40) == 0;
+        out->down = fabsf(off) < 20;
+        out->dash = out->attack = 0;
+    }
+
     /* a human can dodge: bots hesitate, and their aim wobbles */
     if (enemy >= 0) {
         float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80 * PS);
         float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
-        if (p->weapon != W_NONE) {
+        if (p->weapon == W_SWORD || p->weapon == W_SPEAR) {
+            out->ax = ex / dist;
+            out->ay = ey / dist;
+            if (dist < 100)
+                out->attack = game_rand(g, 8) == 0;
+        } else if (p->weapon != W_NONE) {
             out->ax = ex / dist + (game_rand(g, 21) - 10) * 0.012f;
             out->ay = ey / dist + (game_rand(g, 21) - 10) * 0.012f;
             if (dist < 620)

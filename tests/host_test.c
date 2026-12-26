@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     all_human();                                /* jump reaches the ledges */
     teleport(2, -360, 300); run(20);
     in[2].jump = 1; run(70);
-    assert(g.pl[2].grounded && g.pl[2].y == 130);
+    assert(g.pl[2].grounded && g.pl[2].y == 150);
 
     all_human();                                /* pick up, shoot, hurt */
     teleport(2, -100, 300); teleport(3, 150, 300);
@@ -92,15 +92,6 @@ int main(int argc, char **argv)
     for (k = 0, i = 0; i < g.nblocks; i++) k += g.block[i].hp <= 0;
     assert(k >= 1);
 
-    all_human();                                /* standing off-centre turns a crate */
-    g.stage = STAGE_CRATES;
-    g.round = 1;
-    for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
-    run(400);
-    assert(g.stage == STAGE_CRATES && g.ncrates == 7);
-    teleport(0, g.crate[3].x + 30, 290); run(25);
-    assert(fabsf(g.crate[3].ang) > 0.1f);
-
     all_human();                                /* a rocket clears the area */
     teleport(2, -100, 300); teleport(3, 130, 300);
     g.pl[2].weapon = W_ROCKET; g.pl[2].ammo = 3;
@@ -108,7 +99,7 @@ int main(int argc, char **argv)
     assert(g.pl[3].hp < 60);
 
     all_human();                                /* catch a ledge, climb back */
-    teleport(0, -545, 330); g.pl[0].grounded = 0; g.pl[0].vy = 3;
+    teleport(0, -805, 330); g.pl[0].grounded = 0; g.pl[0].vy = 3;
     run(3);
     assert(g.pl[0].hang);
     in[0].jump = 1; run(1); in[0].jump = 0; run(60);
@@ -124,7 +115,7 @@ int main(int argc, char **argv)
     assert(!g.pl[3].ragdoll);
 
     all_human();                                /* every new gun does something */
-    for (k = W_SMG; k < NWEAPONS; k++) {
+    for (k = W_SMG; k <= W_SNAKE; k++) {
         all_human();
         teleport(2, -100, 300); teleport(3, 90, 300);
         g.pl[2].weapon = k; g.pl[2].ammo = 3;
@@ -144,9 +135,58 @@ int main(int argc, char **argv)
     g.round = STAGE_PIT;
     game_next_round(&g);
     g.count = 0;
-    assert(g.stage == STAGE_PIT && g.nsnakes == 6);
+    assert(g.stage == STAGE_PIT && g.nsnakes == 8);
     teleport(0, 0, PIT_FLOOR); run(400);
     assert(g.pl[0].hp < 100);
+
+    all_human();                                /* a sword cuts, a black hole drags */
+    teleport(2, -60, 300); teleport(3, 0, 300);
+    g.pl[2].weapon = W_SWORD; g.pl[2].ammo = 14;
+    in[2].ax = 1; in[2].attack = 1; run(3);
+    assert(g.pl[3].hp < 100 && g.pl[2].ammo == 13);
+    all_human();
+    teleport(2, -300, 300); teleport(3, 60, 300);
+    g.pl[2].weapon = W_HOLE; g.pl[2].ammo = 1;
+    in[2].ax = 0.8f; in[2].ay = -0.6f; in[2].attack = 1; run(1); in[2].attack = 0;
+    for (f = 0; f < 120 && g.hole.t == 0; f++) run(1);
+    assert(g.hole.t > 0);
+    run(30);
+    assert(g.pl[3].ragdoll);
+
+    all_human();                                /* the big ball: duck in a hole */
+    g.round = STAGE_BOULDER;
+    game_next_round(&g);
+    g.count = 0;
+    run(30);
+    teleport(0, 0, GROUND_Y + 62); teleport(1, 150, GROUND_Y);
+    teleport(2, 300, GROUND_Y + 62); teleport(3, -300, GROUND_Y + 62);
+    in[0].down = in[3].down = 1;                 /* P3 stays standing */
+    g.drop_timer = 1000000;
+    run(BALL_FIRST + 420);
+    assert(!g.pl[0].dead && !g.pl[3].dead);
+    assert(g.pl[1].dead && g.pl[2].dead);
+
+    all_human();                                /* spikes are not a floor */
+    g.round = STAGE_SPIKES;
+    game_next_round(&g);
+    g.count = 0;
+    teleport(0, 300, 300); g.pl[0].grounded = 0;
+    run(120);
+    assert(g.pl[0].dead);
+
+    all_human();                                /* every stage: a safe start */
+    for (k = 0; k < NSTAGES; k++) {
+        all_human();
+        g.round = k;
+        game_next_round(&g);
+        g.count = 0;
+        g.drop_timer = 1000000;
+        run(140);
+        for (i = 0; i < NPLAYERS; i++) {
+            if (g.pl[i].dead) printf("unsafe spawn: stage %d p%d x %.0f y %.0f\n", k, i, g.pl[i].x, g.pl[i].y);
+            assert(!g.pl[i].dead);
+        }
+    }
 
     all_human();                                /* last one standing wins */
     for (i = 1; i < NPLAYERS; i++) teleport(i, 0, KILL_Y + 60);
