@@ -477,22 +477,6 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
     set(&o[P_CHEST], x + lean * 0.6f, y - 80);
     set(&o[P_HEAD],  x + lean, y - 100);
 
-    if (pl->hang) {                                 /* dangling from a ledge */
-        float sw = sinf(pl->walk) * 6;
-        set(&o[P_HIP],   x - d * 4 + sw * 0.5f, y - 44);
-        set(&o[P_CHEST], x, y - 76);
-        set(&o[P_HEAD],  x - d * 4, y - 94);
-        set(&o[P_ELBOW_L], x + d * 6,  y - 92);
-        set(&o[P_HAND_L],  x + d * 18, y - 86);
-        set(&o[P_ELBOW_R], x + d * 10, y - 90);
-        set(&o[P_HAND_R],  x + d * 20, y - 84);
-        set(&o[P_KNEE_L], x - d * 6 + sw, y - 22);
-        set(&o[P_FOOT_L], x - d * 12 + sw * 1.6f, y);
-        set(&o[P_KNEE_R], x + d * 4 + sw, y - 22);
-        set(&o[P_FOOT_R], x + sw * 1.4f, y - 2);
-        return;
-    }
-
     if (!pl->grounded) {
         set(&o[P_KNEE_L], x + d * 14, y - 30);
         set(&o[P_FOOT_L], x + d * 2,  y - 10);
@@ -751,66 +735,28 @@ static void update_ragdoll(Game *g, Player *pl)
     pl->getup_t = 20;                       /* muscles come back gradually */
 }
 
-/* ----------------------------------------------------------------- ledges */
+/* ------------------------------------------------------------ wall jumps */
 
-/* Falling past an edge: catch it with both hands. */
-static void try_grab(Game *g, Player *pl)
+/* Is there a side of something right beside the fighter? -1 left, 1 right. */
+int game_wall_beside(const Game *g, const Player *pl)
 {
-    int i, side;
-    if (pl->grounded || pl->vy <= 0 || pl->hang_cd > 0 || pl->dash_t > 0)
-        return;
-    if (game_floor_below(g, pl->x, pl->y) - pl->y < 50)
-        return;                                 /* about to land anyway */
+    const float reach = HALF_W + 8;
+    int i;
     for (i = 0; i < g->nblocks; i++) {
         const Block *b = &g->block[i];
-        if (b->hp <= 0 || pl->y < b->y + 26 || pl->y > b->y + 150)
+        if (b->hp <= 0 || pl->y <= b->y + 2 || pl->y - BODY_H >= b->y + b->h)
             continue;
-        if (b->crate || (b->y < 250 && g->stage != STAGE_PIT && g->stage != STAGE_SPIKES))
-            continue;                           /* upper ledges never catch you */
-        for (side = -1; side <= 1; side += 2) {     /* -1: its left edge */
-            float ex = side < 0 ? b->x : b->x + b->w;
-            float out = (pl->x - ex) * side;        /* how far off the edge */
-            if (out < -6 || out > 40 ||
-                game_floor_below(g, ex + side * 8.0f, b->y - 3) < b->y + 3)
-                continue;                           /* not a real edge */
-            pl->hang = 1;
-            pl->hang_t = 180;
-            pl->hang_block = i;
-            pl->hang_x = ex;
-            pl->dir = -side;
-            pl->x = ex + side * HALF_W;
-            pl->y = b->y + 84 * PS;
-            pl->vx = pl->vy = 0;
-            pl->air_punched = 0;
-            g->sfx |= SFX_PICKUP;
-            return;
-        }
+        if (fabsf(pl->x - b->x) <= reach) return 1;
+        if (fabsf(pl->x - (b->x + b->w)) <= reach) return -1;
     }
-}
-
-static void update_hang(Game *g, Player *pl, const Input *in)
-{
-    const Block *b = &g->block[pl->hang_block];
-    float ox = pl->x, oy = pl->y;
-
-    pl->walk += 0.08f;
-    pl->hang_x += b->dx;
-    pl->x += b->dx;
-    pl->y = b->y + 84 * PS;
-    if ((in->jump && (!pl->prev_jump || pl->hang_t < 172)) ||
-        pl->hang_t < 160) {                         /* haul up and hop */
-        pl->hang = 0;
-        pl->x = pl->hang_x + pl->dir * (HALF_W + 6);
-        pl->y = b->y;
-        pl->vx = pl->dir * 3.0f;
-        pl->vy = -11.0f;
-        pl->hang_cd = 12;
-        g->sfx |= SFX_JUMP;
-    } else if (b->hp <= 0 || --pl->hang_t <= 0 || in->ay > 0.6f) {
-        pl->hang = 0;                               /* let go */
-        pl->hang_cd = 30;
+    for (i = 0; i < MAX_LOOSE; i++) {               /* tumbling crates too */
+        const Loose *k = &g->loose[i];
+        float dx = k->x - pl->x;
+        if (!k->live || pl->y <= k->y - CRATE / 2 + 2 || pl->y - BODY_H >= k->y + CRATE / 2)
+            continue;
+        if (fabsf(dx) <= CRATE / 2 + reach) return dx > 0 ? 1 : -1;
     }
-    animate_body(pl, pl->x - ox, pl->y - oy);
+    return 0;
 }
 
 /* --------------------------------------------------------------- control */
@@ -824,8 +770,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
     pl->duck = in->down;
     if (pl->getup_t > 0) pl->getup_t--;
     if (pl->dash_cd > 0) pl->dash_cd--;
-    if (pl->hang_cd > 0) pl->hang_cd--;
-    if (pl->hang) { update_hang(g, pl, in); return; }
+    if (pl->wall_cd > 0) pl->wall_cd--;
 
     /* ride whatever we are standing on */
     if (pl->grounded && pl->on_block >= 0) {
@@ -868,6 +813,14 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         pl->grounded = 0;
         emit(g, FX_SMOKE, pl->x, pl->y, 0x00B8C4DCu, 4, 2.0f, 9.0f, 20);
         g->sfx |= SFX_JUMP;
+    } else if (in->jump && !pl->prev_jump && !pl->grounded && pl->wall_cd == 0) {
+        int side = game_wall_beside(g, pl);         /* kick off it, again and again */
+        if (side) {
+            pl->vy = -JUMP_SPEED;
+            pl->wall_cd = 8;
+            emit(g, FX_SMOKE, pl->x + side * HALF_W, pl->y - 20, 0x00B8C4DCu, 4, 2.0f, 9.0f, 20);
+            g->sfx |= SFX_JUMP;
+        }
     }
     if (!in->jump && pl->prev_jump && pl->vy < -6)
         pl->vy *= 0.6f;                     /* short tap, short hop */
@@ -946,8 +899,6 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         pl->on_crate = -1;
     }
 
-    try_grab(g, pl);
-
     if (pl->grounded && fabsf(pl->vx) > 5.0f && g->frame % 9 == 0)
         emit(g, FX_SMOKE, pl->x - pl->dir * 10, pl->y - 3, 0x008E9AB4u, 1, 1.0f, 7.0f, 20);
     if (pl->grounded && fabsf(pl->vx) > 0.5f) pl->walk += fabsf(pl->vx) * 0.05f;
@@ -986,8 +937,6 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
     b->hp -= dmg;
     b->hurt_t = 7;
     b->dash_t = 0;
-    b->hang = 0;
-    b->hang_cd = 20;
     g->sfx |= SFX_PUNCH;
     lose_weapon(g, b, ix * 0.4f);
     if (!b->ragdoll)
@@ -1329,7 +1278,7 @@ static void update_hole(Game *g)
         float dx = x - p->p[P_HIP].x, dy = y - p->p[P_HIP].y;
         float d = sqrtf(dx * dx + dy * dy) + 1.0f;
         if (p->out || d > 380) continue;
-        if (!p->ragdoll) { p->hang = 0; knock_down(p, 0, -5); }
+        if (!p->ragdoll) { knock_down(p, 0, -5); }
         p->rag_t = 0;
         if (last)
             shove_body(p, -dx / d * 20, -dy / d * 16 - 8);
@@ -1891,7 +1840,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             update_ragdoll(g, pl);
         } else {
             update_walking(g, pl, &cur);
-            if (cur.attack && pl->weapon != W_NONE && pl->cooldown == 0 && !pl->ragdoll && !pl->hang)
+            if (cur.attack && pl->weapon != W_NONE && pl->cooldown == 0 && !pl->ragdoll)
                 fire(g, i);
             if (cur.toss && !pl->prev_toss && pl->weapon != W_NONE) {
                 add_drop(g, pl->weapon, pl->ammo, pl->x + pl->ax * 30,

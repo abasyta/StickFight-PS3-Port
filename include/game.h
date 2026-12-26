@@ -68,9 +68,8 @@ typedef struct {
     int ragdoll, rag_t, getup_t, coyote;
     int prev_jump, prev_attack, prev_dash, prev_toss;
     int dash_t, dash_cd, on_block, on_crate;
-    int hang, hang_t, hang_cd, hang_block;
+    int wall_cd;                    /* pause between wall jumps */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */
-    float hang_x;
     int hp, dead, weapon, ammo, cooldown, score, human;
     float walk;
     uint32_t color;
@@ -128,6 +127,7 @@ void game_next_round(Game *g);
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h);
 void game_pose(const Player *pl, Vec out[NPOINTS]);
 float game_floor_below(const Game *g, float x, float y);
+int game_wall_beside(const Game *g, const Player *pl);
 int game_rand(Game *g, int n);
 void bot_think(Game *g, int me, Input *out);
 

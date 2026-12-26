@@ -562,6 +562,22 @@ static void draw_tree(const Surface *s, const Camera *c, float x, float y,
     world_disc(s, c, x + 32, y - 114, 30, leaf);
 }
 
+/* The tall red tree of the spike stage: several times a fighter's height. */
+static void draw_big_tree(const Surface *s, const Camera *c, float x, float y,
+                          uint32_t trunk, uint32_t leaf)
+{
+    static const struct { float x, y, r; } PUFF[] = {
+        { 0, -325, 78 }, { -66, -290, 55 }, { 68, -295, 58 }, { -34, -360, 55 },
+        { 40, -358, 52 }, { -80, -335, 38 }, { 86, -340, 36 }, { 5, -270, 55 },
+    };
+    int i;
+    world_rect(s, c, x - 11, y - 280, 22, 280, trunk);
+    triangle(s, c, x - 9, y - 185, x - 52, y - 240, x - 9, y - 208, trunk);
+    triangle(s, c, x + 9, y - 150, x + 46, y - 210, x + 9, y - 172, trunk);
+    for (i = 0; i < 8; i++)
+        world_disc(s, c, x + PUFF[i].x, y + PUFF[i].y, PUFF[i].r, leaf);
+}
+
 static void wooden_box(const Surface *s, const Camera *c, float x, float y,
                        float ang, int flash)
 {
@@ -584,7 +600,7 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
     int i, j;
 
     if (g->stage == STAGE_SPIKES)
-        draw_tree(s, cam, -630, 150, 0x00401820u, th->top);
+        draw_big_tree(s, cam, -610, 150, 0x00401820u, th->top);
     if (g->stage == STAGE_FOREST) {
         draw_tree(s, cam, -660, 320, 0x00020814u, th->top);
         draw_tree(s, cam, 660, 320, 0x00020814u, th->top);

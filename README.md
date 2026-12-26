@@ -17,7 +17,7 @@ Start pauses a match.
 - Square / R1: punch, or shoot when holding a gun
 - Circle: dash kick
 - Triangle: throw your weapon
-- Low ledges catch you when you fall; you climb quickly
+- Jump again next to any wall, platform or crate to climb it
 - Select: skip to the next stage
 
 Any fighter without a controller is played by the computer.

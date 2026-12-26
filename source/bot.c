@@ -11,11 +11,6 @@ void bot_think(Game *g, int me, Input *out)
 
     memset(out, 0, sizeof(*out));
     if (p->ragdoll) return;
-    if (p->hang) {                      /* climb after a short breath */
-        out->jump = !p->prev_jump && game_rand(g, 10) == 0;
-        return;
-    }
-
     if (p->weapon == W_NONE) {
         for (i = 0; i < MAX_DROPS; i++) {
             const Drop *d = &g->drop[i];
@@ -75,6 +70,9 @@ void bot_think(Game *g, int me, Input *out)
         }
     }
     if (!p->grounded && p->vy < 0) out->jump = 1;       /* full-height jumps */
+    if (!p->grounded && p->vy > -2 && game_wall_beside(g, p) &&
+        (dy < -30 || game_floor_below(g, p->x, p->y) >= KILL_Y))
+        out->jump = !p->prev_jump;      /* climb the wall */
 
     /* step out from under the laser */
     if (g->laser_t > 0 && g->round_t < SUDDEN_DEATH + 600 && fabsf(p->x - g->laser_x) < 60 && game_rand(g, 3) != 0)

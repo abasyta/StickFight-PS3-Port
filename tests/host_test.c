@@ -98,12 +98,16 @@ int main(int argc, char **argv)
     in[2].ax = 1; in[2].attack = 1; run(40);
     assert(g.pl[3].hp < 60);
 
-    all_human();                                /* catch a ledge, climb back */
-    teleport(0, -805, 330); g.pl[0].grounded = 0; g.pl[0].vy = 3;
-    run(3);
-    assert(g.pl[0].hang);
-    in[0].jump = 1; run(1); in[0].jump = 0; run(60);
-    assert(!g.pl[0].hang && g.pl[0].grounded && g.pl[0].y == 300);
+    all_human();                                /* wall jumps climb a tall side */
+    teleport(0, -793, 420); g.pl[0].grounded = 0;
+    for (k = 0, f = 0; f < 60; f++) {
+        in[0].jump = f % 12 < 8; run(1);
+        if (g.pl[0].y < 250) k = 1;
+    }
+    assert(k);
+    teleport(0, -860, 420); g.pl[0].grounded = 0; g.pl[0].vy = 0;
+    in[0].jump = 0; run(1); in[0].jump = 1; run(1);
+    assert(g.pl[0].vy > 0);
 
     all_human();                                /* hit in mid air: control returns */
     teleport(2, -30, 120); teleport(3, 30, 120);
