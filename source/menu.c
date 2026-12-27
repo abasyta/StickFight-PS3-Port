@@ -3,7 +3,7 @@
 #include <string.h>
 #include "menu.h"
 
-enum { L_YOU, L_FIGHTERS, L_BOT1, L_BOT2, L_BOT3, L_READY };
+enum { L_YOU, L_FIGHTERS, L_P2, L_P3, L_P4, L_READY };
 
 static const char *const COLOR_NAME[NCOLORS] = {
     "RED", "BLUE", "GREEN", "YELLOW", "PURPLE", "ORANGE", "TEAL", "WHITE"
@@ -22,6 +22,7 @@ void menu_init(Menu *m)
     int i;
     memset(m, 0, sizeof(*m));
     m->fighters = NPLAYERS;
+    m->human[0] = m->plugged[0] = 1;
     for (i = 0; i < NPLAYERS; i++) m->color[i] = i;
     m->music = m->sfx = 1;
     to_room(m);
@@ -159,6 +160,7 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
     int step = in->right - in->left, n;
     unsigned int sfx = 0;
     m->frame++;
+    if (m->screen != SCREEN_ROOM) m->room.frame++;       /* the sky keeps moving */
 
     if (m->screen == SCREEN_GAME) {
         if (in->start) go(m, SCREEN_PAUSE, 0);
@@ -181,7 +183,7 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
     }
     /* unused bot rows are skipped */
     if (m->screen == SCREEN_LOBBY)
-        while (m->row >= L_BOT1 && m->row <= L_BOT3 && m->row - L_BOT1 + 1 >= m->fighters)
+        while (m->row >= L_P2 && m->row <= L_P4 && m->row - L_P2 + 1 >= m->fighters)
             m->row = in->up ? m->row - 1 : m->row + 1;
     if (in->ok || step) sfx |= SFX_PICKUP;
 
@@ -191,8 +193,11 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
         else if (m->row == L_YOU && step) cycle(m, 0, step);
         else if (m->row == L_FIGHTERS && step)
             m->fighters = 2 + (m->fighters - 2 + step + 3) % 3;
-        else if (m->row >= L_BOT1 && m->row <= L_BOT3 && step)
-            cycle(m, m->row - L_BOT1 + 1, step);
+        else if (m->row >= L_P2 && m->row <= L_P4 && (step || in->ok)) {
+            int who = m->row - L_P2 + 1;            /* sides: who plays; X: colour */
+            if (step) m->human[who] = !m->human[who];
+            else cycle(m, who, 1);
+        }
         else if ((in->ok && m->row == L_READY) || in->start) {
             game_start(g, m->fighters, m->color);
             m->screen = SCREEN_GAME;
@@ -221,13 +226,15 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
 
 static void item(const Surface *s, const Menu *m, int row, int y, const char *label)
 {
-    int px = s->h / 144;
+    int px = m->screen == SCREEN_LOBBY ? s->h / 180 : s->h / 144;
     int sel = m->row == row;
     if (sel) {
-        int half = s->w / 5 + (int)(sinf(m->frame * 0.12f) * 8);
-        draw_box(s, s->w / 2 - half, y - 2 * px, s->w / 2 + half, y + 9 * px, 0x00C8324Eu);
+        int half = s->w / 6 + (int)(sinf(m->frame * 0.12f) * 8), e = px;
+        draw_box(s, s->w / 2 - half, y - 2 * e, s->w / 2 + half, y + 10 * e, 0x00E8456Au);
+        draw_disc(s, (float)(s->w / 2 - half), (float)(y + 4 * e), 6.0f * e, 0x00E8456Au);
+        draw_disc(s, (float)(s->w / 2 + half), (float)(y + 4 * e), 6.0f * e, 0x00E8456Au);
     }
-    draw_text(s, s->w / 2, y, px, label, sel ? 0x00FFFFFFu : 0x00A8B4D0u);
+    draw_text(s, s->w / 2, y, px, label, sel ? 0x00FFFFFFu : 0x00C8CCE8u);
 }
 
 static void puppet(const Surface *s, float x, float y, float k, uint32_t c, float t)
@@ -264,7 +271,7 @@ static void cardboard(const Surface *s, const Camera *c, const Menu *m, int i, f
 {
     static const char *const LABEL[NBOXES] = { "PLAY", "OPTIONS", "EXIT" };
     float x = game_box_x[i], h = FLAP_LEN, top = ROOM_FLOOR - BOX_HIGH, wob = m->wob[i];
-    int px = (int)(2.3f * c->zoom), side;
+    int px = (int)(2.7f * c->zoom), side;
     float thick = 4.0f * c->zoom;
     Vec mid;
 
@@ -299,8 +306,9 @@ static void room_render(const Surface *s, const Menu *m)
         cardboard(s, &c, m, i, lid);
     }
     if (m->screen == SCREEN_ROOM || m->screen == SCREEN_CLOSING) {
-        draw_text(s, s->w / 2, s->h / 9, s->h / 55, "STICK ARENA", 0x00FF5C57u);
-        draw_text(s, s->w / 2, s->h * 29 / 100, px, "PS3 EDITION", 0x00FFD83Du);
+        int bob = (int)(sinf(m->frame * 0.05f) * s->h / 120);
+        draw_text(s, s->w / 2, s->h / 11 + bob, s->h / 48, "STICK ARENA", 0x00FF6A5Cu);
+        draw_text(s, s->w / 2, s->h * 28 / 100 + bob, px, "PS3 EDITION", 0x00FFE05Au);
         draw_text(s, s->w / 2, s->h * 91 / 100, px / 2 + 1,
                   "MOVE AND JUMP INTO A BOX", 0x00D8D0E8u);
     }
@@ -308,9 +316,10 @@ static void room_render(const Surface *s, const Menu *m)
 
 static void panel(const Surface *s)
 {
-    int x0 = s->w / 6, x1 = s->w - x0, y0 = s->h / 40, y1 = s->h - y0, e = s->h / 120;
-    draw_box(s, x0 - e, y0, x1 + e, y1, 0x00B98A52u);
-    draw_box(s, x0, y0 + e, x1, y1 - e, 0x00181422u);
+    int x0 = s->w / 6, x1 = s->w - x0, y0 = s->h / 40, y1 = s->h - y0, e = s->h / 180;
+    draw_shade(s, x0, y0, x1, y1, 0x00100820u, 190);
+    draw_box(s, x0, y0, x1, y0 + e, 0x00FFC86Au);
+    draw_box(s, x0, y1 - e, x1, y1, 0x00FFC86Au);
 }
 
 void menu_render(const Surface *s, const Menu *m, const Game *g)
@@ -326,29 +335,35 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
 
     if (m->screen == SCREEN_LOBBY) {
         panel(s);
-        draw_text(s, s->w / 2, s->h / 16, px * 2, "GET READY", 0x00FFD83Du);
+        draw_text(s, s->w / 2, s->h / 20, px * 2, "GET READY", 0x00FFD83Du);
         for (i = 0; i < m->fighters; i++) {
-            float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.17f;
+            float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.16f;
             draw_box(s, (int)(x - 60 * k), (int)(s->h * 0.40f), (int)(x + 60 * k),
-                     (int)(s->h * 0.40f + 8 * k), 0x002C3A60u);
-            puppet(s, x, s->h * 0.40f, k * 1.1f, game_colors[m->color[i]], m->frame * 0.08f + i);
-            draw_text(s, (int)x, (int)(s->h * 0.43f), px / 2 + 1, i ? "BOT" : "YOU",
-                      game_colors[m->color[i]]);
+                     (int)(s->h * 0.40f + 8 * k), 0x00584878u);
+            puppet(s, x, s->h * 0.40f, k * 1.05f, game_colors[m->color[i]], m->frame * 0.08f + i);
+            {
+                char who[4] = { 'P', (char)('1' + i), 0, 0 };
+                draw_text(s, (int)x, (int)(s->h * 0.43f), px / 2 + 1,
+                          i == 0 || m->human[i] ? who : "BOT", game_colors[m->color[i]]);
+            }
         }
         {
-            char line[32];
-            int y = s->h / 2 + px * 2, h = s->h / 13;
-            strcpy(line, "COLOR: < "); strcat(line, COLOR_NAME[m->color[0]]); strcat(line, " >");
+            char line[48];
+            int y = s->h * 51 / 100, h = s->h * 7 / 100;
+            strcpy(line, "YOUR COLOR: < "); strcat(line, COLOR_NAME[m->color[0]]); strcat(line, " >");
             item(s, m, L_YOU, y, line);
             strcpy(line, "FIGHTERS: < 0 >");
             line[12] = (char)('0' + m->fighters);
             item(s, m, L_FIGHTERS, y + h, line);
             for (i = 1; i < m->fighters; i++) {
-                strcpy(line, "BOT 0: < "); line[4] = (char)('0' + i);
-                strcat(line, COLOR_NAME[m->color[i]]); strcat(line, " >");
-                item(s, m, L_BOT1 + i - 1, y + h * (1 + i), line);
+                strcpy(line, "PLAYER 0: < "); line[7] = (char)('1' + i);
+                strcat(line, !m->human[i] ? "BOT" : m->plugged[i] ? "HUMAN" : "HUMAN - NO PAD");
+                strcat(line, " >");
+                item(s, m, L_P2 + i - 1, y + h * (1 + i), line);
             }
-            item(s, m, L_READY, y + h * 5 + px * 2, "READY!");
+            item(s, m, L_READY, y + h * 5 + px, "READY!");
+            draw_text(s, s->w / 2, s->h * 93 / 100, px / 2,
+                      "LEFT/RIGHT: BOT OR HUMAN    CROSS: COLOR    START: FIGHT", 0x00B8B0D8u);
         }
     } else if (m->screen == SCREEN_EXIT) {
         panel(s);

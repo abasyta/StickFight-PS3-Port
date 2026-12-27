@@ -17,6 +17,10 @@
 #include "zap_bin.h"
 #include "beep_bin.h"
 #include "rumble_bin.h"
+#include "smg_bin.h"
+#include "sniper_bin.h"
+#include "laser_bin.h"
+#include "hiss_bin.h"
 
 #define VOICES 12
 #define LEAD    9          /* blocks kept ahead of the hardware */
@@ -84,8 +88,12 @@ void audio_update(unsigned int m)
 
     if (!ready) return;
     if (!sfx_on) m = 0;
-    if (m & SFX_SHOT)    play(shot_bin, shot_bin_size, 0.55f);
-    if (m & SFX_SHOTGUN) play(shotgun_bin, shotgun_bin_size, 0.8f);
+    if (m & SFX_SHOT)    play(shot_bin, shot_bin_size, 0.75f);
+    if (m & SFX_SHOTGUN) play(shotgun_bin, shotgun_bin_size, 0.9f);
+    if (m & SFX_SMG)     play(smg_bin, smg_bin_size, 0.55f);
+    if (m & SFX_SNIPER)  play(sniper_bin, sniper_bin_size, 0.9f);
+    if (m & SFX_LASER)   play(laser_bin, laser_bin_size, 0.65f);
+    if (m & SFX_HISS)    play(hiss_bin, hiss_bin_size, 0.75f);
     if (m & SFX_PUNCH)   play(punch_bin, punch_bin_size, 0.8f);
     if (m & SFX_JUMP)    play(jump_bin, jump_bin_size, 0.3f);
     if (m & SFX_SMASH)   play(smash_bin, smash_bin_size, 0.7f);

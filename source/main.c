@@ -134,9 +134,10 @@ static void read_menu(MenuInput *mi)
     }
 }
 
-static void read_pads(Input in[NPLAYERS], Game *game)
+static void read_pads(Input in[NPLAYERS], Game *game, const int want[NPLAYERS])
 {
-    /* A port with a controller is a human; the game plays the rest. */
+    /* Seats set to human in the lobby follow their controller; the game plays
+       the rest, and covers a human seat until its controller is there. */
     static Input last[NPLAYERS];
     static int select_held;
     int i;
@@ -172,6 +173,7 @@ static void read_pads(Input in[NPLAYERS], Game *game)
             }
         }
         in[i] = last[i];
+        if (!want[i]) memset(&in[i], 0, sizeof(in[i]));
     }
 }
 
@@ -207,7 +209,8 @@ int main(void)
 
             poll_pads();
             read_menu(&mi);
-            read_pads(in, was == SCREEN_GAME ? &game : NULL);
+            memcpy(menu.plugged, plugged, sizeof(plugged));
+            read_pads(in, was == SCREEN_GAME ? &game : NULL, menu.human);
             sfx = menu_update(&menu, &mi, &in[0], &game);
             if (menu.screen == SCREEN_QUIT) break;
             if (menu.screen == SCREEN_GAME && was == SCREEN_GAME) {

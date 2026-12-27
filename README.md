@@ -20,15 +20,21 @@ Start pauses a match.
 - Jump again next to any wall, platform or crate to climb it
 - Select: skip to the next stage
 
-Any fighter without a controller is played by the computer.
+In the lobby each of players 2-4 is set to Human or Bot. A Human seat with no
+controller is played by the computer until one is connected.
 Weapons drop from the sky, random each time: pistol, shotgun, rocket, SMG,
-grenades, snake gun, sword, spear and black hole. Getting hit knocks yours
+grenades, snake gun, sword, spear, black hole, minigun, sniper, laser,
+bouncer, hammer and the big snake (it hunts you until you shoot it dead). Getting hit knocks yours
 out of your hand. Last one standing wins the round.
 
 ## Stages
-Ice, warehouse (stacked crates that fall and fly), spikes, chains, big ball
-(get into a hole and hold Down), forest, crate towers, snake pit, arena,
-crushers, factory, snake rain, rising lava.
+
+Frozen lake, warehouse (TNT and pushable crates), spikes, rope bridge, giant
+spiked ball (get into a hole and hold Down), forest hills, rooftops, snake pit,
+bowl arena, crushers, factory, old temple, rising lava, desert (blasts dig
+craters), cave (falling stalactites), pirate ship (rolling deck), mushrooms.
+
+Text is set in Anton (SIL Open Font License, see FONT_LICENSE.txt).
 
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).

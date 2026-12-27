@@ -47,8 +47,32 @@ def burst(sec, decay, tone):
     return lowpass(synth(sec, lambda t, x: noise() * math.exp(-decay * x)), tone)
 
 os.makedirs(OUT, exist_ok=True)
-save('shot',    drive(mix(burst(.22, 11, .7), sweep(.16, 190, 45, 4)), 2.6))
-save('shotgun', drive(mix(burst(.6, 7, .35), sweep(.45, 110, 30, 3), burst(.05, 3, 1)), 3.0))
+# Gunshots: a sharp crack, a chest thump that drops in pitch, then a short
+# tail that echoes off the walls. Soft clipping keeps them fat, not harsh.
+def echo(s, taps):
+    out = s + [0.0] * (max(int(t * R) for t, _ in taps) + 1)
+    for t, g in taps:
+        d = int(t * R)
+        for i, v in enumerate(lowpass(s, .25)):
+            out[i + d] += v * g
+    return out
+
+def gun(length, low, crack, body, tail):
+    click = [v * crack for v in burst(.012, 3, 1.0)]
+    thump = [v * 1.15 for v in sweep(length, low, 38, 4.2)]
+    blast = [v * body for v in burst(length, 9, .38)]
+    air = [v * .45 for v in burst(length * 1.6, 4.5, .09)]
+    shot = drive(mix(click, thump, blast, air), 1.7)
+    return echo(shot, [(.085, tail), (.17, tail * .5), (.29, tail * .22)])
+
+save('shot',    gun(.20, 210, 1.3, 1.0, .26))
+save('smg',     gun(.085, 250, 1.0, .9, .12))
+save('shotgun', gun(.45, 150, 1.5, 1.5, .34))
+save('sniper',  gun(.55, 180, 1.9, 1.1, .5))
+save('laser',   echo(drive(mix(sweep(.3, 1500, 110, 2.6), [v * .6 for v in sweep(.3, 750, 60, 2.2)],
+                              sweep(.22, 130, 45, 3.5)), 1.5), [(.07, .3), (.15, .15)]))
+save('hiss',    [a - b for a, b in zip(*(lambda n: (n, lowpass(n, .25)))(
+                synth(.6, lambda t, x: noise() * math.sin(math.pi * x) ** .6)))])
 save('punch',   drive(mix(burst(.09, 9, .12), sweep(.18, 130, 42, 4), [v * .5 for v in burst(.03, 4, .8)]), 2.4))
 save('jump',    [v * .5 for v in burst(.12, 5, .08)])
 save('smash',   drive(mix(synth(.55, lambda t, x: noise() * math.exp(-6 * x) * (1 if int(t * 38) % 3 else .2)), sweep(.3, 95, 35, 3)), 1.8))

@@ -99,13 +99,13 @@ int main(int argc, char **argv)
     assert(g.pl[3].hp < 60);
 
     all_human();                                /* wall jumps climb a tall side */
-    teleport(0, -793, 420); g.pl[0].grounded = 0;
+    teleport(0, -923, 420); g.pl[0].grounded = 0;
     for (k = 0, f = 0; f < 60; f++) {
         in[0].jump = f % 12 < 8; run(1);
         if (g.pl[0].y < 250) k = 1;
     }
     assert(k);
-    teleport(0, -860, 420); g.pl[0].grounded = 0; g.pl[0].vy = 0;
+    teleport(0, -990, 420); g.pl[0].grounded = 0; g.pl[0].vy = 0;
     in[0].jump = 0; run(1); in[0].jump = 1; run(1);
     assert(g.pl[0].vy > 0);
 
@@ -312,6 +312,57 @@ int main(int argc, char **argv)
     in[3].down = 1; run(30);
     in[2].ax = 1; in[2].attack = 1; run(1); in[2].attack = 0; run(20);
     assert(g.pl[3].hp == 100);
+
+    all_human();                                /* TNT: one bullet, big bang */
+    g.round = STAGE_CRATES;
+    game_next_round(&g);
+    g.count = 0;
+    g.drop_timer = 1000000;
+    run(10);
+    teleport(2, -150, 360); teleport(3, -600, 360);
+    g.pl[2].weapon = W_PISTOL; g.pl[2].ammo = 7;
+    for (k = 0, i = 0; i < g.nblocks; i++) k += g.block[i].crate == 2 && g.block[i].hp > 0;
+    assert(k >= 3);
+    in[2].ax = 1; in[2].ay = 0.12f; in[2].attack = 1; run(1); in[2].attack = 0; run(40);
+    for (f = 0, i = 0; i < g.nblocks; i++) f += g.block[i].crate == 2 && g.block[i].hp > 0;
+    assert(f < k);
+
+    all_human();                                /* walking into a crate shoves it */
+    g.round = STAGE_CRATES;
+    game_next_round(&g);
+    g.count = 0;
+    g.drop_timer = 1000000;
+    for (i = 0; i < g.nblocks && !(g.block[i].crate && g.block[i].x == 590); i++) ;
+    assert(i < g.nblocks);
+    teleport(0, 540, 360); g.pl[0].grounded = 1;
+    in[0].move = 1; run(12);
+    assert(g.block[i].x > 595 || g.block[i].hp <= 0);
+
+    for (k = W_MINIGUN; k < NWEAPONS; k++) {    /* every new weapon hurts */
+        all_human();
+        g.drop_timer = 1000000;
+        teleport(2, -100, 300); teleport(3, k == W_HAMMER ? -40 : 110, 300);
+        g.pl[2].weapon = k; g.pl[2].ammo = 3;
+        in[2].ax = 1; in[2].ay = k == W_BIGSNAKE ? -0.1f : 0; in[2].attack = 1;
+        run(k == W_BIGSNAKE ? 2 : 6); in[2].attack = 0; run(240);
+        if (g.pl[3].hp >= 100) printf("weapon %d did nothing\n", k);
+        assert(g.pl[3].hp < 100);
+    }
+
+    all_human();                                /* the big snake can be shot dead */
+    g.drop_timer = 1000000;
+    teleport(2, -300, 300); teleport(3, 500, 300);
+    g.pl[2].weapon = W_BIGSNAKE; g.pl[2].ammo = 1;
+    in[2].ax = 1; in[2].ay = -0.1f; in[2].attack = 1; run(1); in[2].attack = 0;
+    for (f = 0; f < 120 && g.nsnakes == 0; f++) run(1);
+    assert(g.nsnakes == 1 && g.snake[0].big);
+    for (f = 0; f < 600 && g.snake[0].hp > 0; f++) {
+        g.pl[2].weapon = W_PISTOL; g.pl[2].ammo = 7;
+        teleport(2, g.snake[0].x - 150, 300);
+        in[2].ax = 1; in[2].ay = 0.25f; in[2].attack = f & 1;
+        run(1);
+    }
+    assert(g.snake[0].hp <= 0);
 
     memset(in, 0, sizeof(in));                  /* four bots, long soak */
     game_init(&g);

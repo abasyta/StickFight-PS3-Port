@@ -1,5 +1,6 @@
 #include <math.h>
 #include "render.h"
+#include "font_data.h"
 
 static void fill_rect(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c)
 {
@@ -99,68 +100,79 @@ static void soft_disc(const Surface *s, float cx, float cy, float rad,
     }
 }
 
-/* 5x7 pixel letters, only the ones the game prints. */
-static const struct { char ch; unsigned char row[7]; } FONT[] = {
-    { 'A', { 14, 17, 17, 31, 17, 17, 17 } },
-    { 'B', { 30, 17, 17, 30, 17, 17, 30 } },
-    { 'C', { 14, 17, 16, 16, 16, 17, 14 } },
-    { 'D', { 30, 17, 17, 17, 17, 17, 30 } },
-    { 'E', { 31, 16, 16, 30, 16, 16, 31 } },
-    { 'F', { 31, 16, 16, 30, 16, 16, 16 } },
-    { 'G', { 14, 17, 16, 23, 17, 17, 15 } },
-    { 'H', { 17, 17, 17, 31, 17, 17, 17 } },
-    { 'I', { 14, 4, 4, 4, 4, 4, 14 } },
-    { 'J', { 7, 2, 2, 2, 2, 18, 12 } },
-    { 'K', { 17, 18, 20, 24, 20, 18, 17 } },
-    { 'L', { 16, 16, 16, 16, 16, 16, 31 } },
-    { 'M', { 17, 27, 21, 21, 17, 17, 17 } },
-    { 'N', { 17, 25, 21, 19, 17, 17, 17 } },
-    { 'O', { 14, 17, 17, 17, 17, 17, 14 } },
-    { 'P', { 30, 17, 17, 30, 16, 16, 16 } },
-    { 'Q', { 14, 17, 17, 17, 21, 18, 13 } },
-    { 'R', { 30, 17, 17, 30, 20, 18, 17 } },
-    { 'S', { 15, 16, 16, 14, 1, 1, 30 } },
-    { 'T', { 31, 4, 4, 4, 4, 4, 4 } },
-    { 'U', { 17, 17, 17, 17, 17, 17, 14 } },
-    { 'V', { 17, 17, 17, 17, 17, 10, 4 } },
-    { 'W', { 17, 17, 17, 21, 21, 21, 10 } },
-    { 'X', { 17, 17, 10, 4, 10, 17, 17 } },
-    { 'Y', { 17, 17, 10, 4, 4, 4, 4 } },
-    { 'Z', { 31, 1, 2, 4, 8, 16, 31 } },
-    { '0', { 14, 17, 19, 21, 25, 17, 14 } },
-    { '1', { 4, 12, 4, 4, 4, 4, 14 } },
-    { '2', { 14, 17, 1, 2, 4, 8, 31 } },
-    { '3', { 30, 1, 1, 14, 1, 1, 30 } },
-    { '4', { 2, 6, 10, 18, 31, 2, 2 } },
-    { '5', { 31, 16, 30, 1, 1, 17, 14 } },
-    { '6', { 6, 8, 16, 30, 17, 17, 14 } },
-    { '7', { 31, 1, 2, 4, 8, 8, 8 } },
-    { '8', { 14, 17, 17, 14, 17, 17, 14 } },
-    { '9', { 14, 17, 17, 15, 1, 2, 12 } },
-    { '!', { 4, 4, 4, 4, 4, 0, 4 } },
-    { ':', { 0, 4, 0, 0, 0, 4, 0 } },
-    { '-', { 0, 0, 0, 31, 0, 0, 0 } },
-    { '<', { 2, 4, 8, 16, 8, 4, 2 } },
-    { '>', { 8, 4, 2, 1, 2, 4, 8 } },
-    { '.', { 0, 0, 0, 0, 0, 0, 4 } },
-    { '/', { 1, 1, 2, 4, 8, 16, 16 } },
-};
-
-static void text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
+/* Smooth lettering from the pre-drawn Anton atlas. px keeps the old meaning:
+   the capitals are about 8*px tall. */
+static int str_width(const char *str, int cap)
 {
-    int n = 0, i, k, r, b, x;
-    while (str[n]) n++;
-    x = cx - (n * 6 - 1) * px / 2;
-    for (i = 0; i < n; i++, x += 6 * px)
-        for (k = 0; k < (int)(sizeof(FONT) / sizeof(FONT[0])); k++) {
-            if (FONT[k].ch != str[i]) continue;
-            for (r = 0; r < 7; r++)
-                for (b = 0; b < 5; b++)
-                    if (FONT[k].row[r] & (16 >> b))
-                        fill_rect(s, x + b * px, y + r * px,
-                                  x + (b + 1) * px, y + (r + 1) * px, c);
-        }
+    int small = cap <= 30, w = 0;
+    const Glyph *f = small ? font_small : font_big;
+    float k = (float)cap / (small ? FONT_SMALL_CAP : FONT_BIG_CAP);
+    for (; *str; str++)
+        if (*str >= FONT_FIRST && *str <= FONT_LAST)
+            w += f[*str - FONT_FIRST].adv;
+    return (int)(w * k);
 }
+
+/* grad: letters shade from the colour at the top to a deeper one below. */
+static void glyphs(const Surface *s, float x, int y, int cap, const char *str,
+                   uint32_t c, int grad)
+{
+    int small = cap <= 30;
+    const Glyph *f = small ? font_small : font_big;
+    const unsigned char *px = small ? font_small_px : font_big_px;
+    float k = (float)cap / (small ? FONT_SMALL_CAP : FONT_BIG_CAP), inv = 1.0f / k;
+
+    for (; *str; str++) {
+        const Glyph *g;
+        int gx, gy, w, h, i, j;
+        if (*str < FONT_FIRST || *str > FONT_LAST) continue;
+        g = &f[*str - FONT_FIRST];
+        gx = (int)(x + g->x * k + 0.5f);
+        gy = y + (int)floorf(g->y * k + 0.5f);
+        w = (int)(g->w * k + 0.999f); h = (int)(g->h * k + 0.999f);
+        x += g->adv * k;
+        for (j = 0; j < h; j++) {
+            float v = (j + 0.5f) * inv - 0.5f;
+            int v0 = (int)floorf(v), v1, fv, shade = 256;
+            uint32_t *row, col = c;
+            const unsigned char *r0, *r1;
+            if (gy + j < 0 || gy + j >= s->h) continue;
+            fv = (int)((v - v0) * 256);
+            v1 = v0 + 1 < g->h ? v0 + 1 : g->h - 1;
+            if (v0 < 0) v0 = 0;
+            r0 = px + g->off + v0 * g->w;
+            r1 = px + g->off + v1 * g->w;
+            if (grad && j > h * 2 / 5) shade = 256 - (j - h * 2 / 5) * 110 / (h + 1);
+            if (shade != 256)
+                col = ((((c & 0x00FF00FFu) * shade) >> 8) & 0x00FF00FFu) |
+                      ((((c & 0x0000FF00u) * shade) >> 8) & 0x0000FF00u);
+            row = s->px + (long)(gy + j) * s->w;
+            {   /* step across the glyph in 16.16: no float maths per pixel */
+                int du = (int)(inv * 65536), at = (int)((0.5f * inv - 0.5f) * 65536);
+                for (i = 0; i < w; i++, at += du) {
+                    int u0 = at >> 16, u1, fu, a;
+                    uint32_t d;
+                    if (gx + i < 0 || gx + i >= s->w) continue;
+                    fu = (at >> 8) & 255;
+                    u1 = u0 + 1 < g->w ? u0 + 1 : g->w - 1;
+                    if (u0 < 0) u0 = 0;
+                    if (u0 >= g->w) continue;
+                    if (!(r0[u0] | r0[u1] | r1[u0] | r1[u1])) continue;
+                    a = ((r0[u0] * (256 - fu) + r0[u1] * fu) * (256 - fv) +
+                         (r1[u0] * (256 - fu) + r1[u1] * fu) * fv) >> 16;
+                if (a < 8) continue;
+                if (a > 247) { row[gx + i] = col; continue; }
+                d = row[gx + i];
+                row[gx + i] =
+                    ((((d & 0x00FF00FFu) * (255 - a) + (col & 0x00FF00FFu) * a) >> 8) & 0x00FF00FFu) |
+                    ((((d & 0x0000FF00u) * (255 - a) + (col & 0x0000FF00u) * a) >> 8) & 0x0000FF00u);
+            }
+            }
+        }
+    }
+}
+
+static void text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c);
 
 static Vec to_screen(const Surface *s, const Camera *c, float x, float y)
 {
@@ -286,6 +298,22 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
         {{ 3,-13, 9,-13, 9,13, 3,13 }}, {{ -11,-3, 4,-3, 4,3, -11,3 }} };
     static const Piece SPEAR[] = {
         {{ -38,-2.5f, 62,-2.5f, 62,2.5f, -38,2.5f }}, {{ 58,-10, 88,0, 88,0, 58,10 }} };
+    static const Piece MINIGUN[] = {
+        {{ -14,-13, 12,-13, 12,5, -14,5 }}, {{ 12,-11, 44,-11, 44,-8, 12,-8 }},
+        {{ 12,-5, 44,-5, 44,-2, 12,-2 }}, {{ 12,1, 44,1, 44,4, 12,4 }},
+        {{ 34,-13, 39,-13, 39,6, 34,6 }}, {{ -10,5, -2,5, -4,16, -12,16 }} };
+    static const Piece SNIPER[] = {
+        {{ -6,-7, 62,-7, 62,-3, -6,-3 }}, {{ -10,-8, 20,-8, 20,0, -10,0 }},
+        {{ -10,-8, -10,0, -28,9, -28,-4 }}, {{ -1,-17, 24,-17, 24,-11, -1,-11 }},
+        {{ 7,-12, 13,-12, 13,-7, 7,-7 }}, {{ -3,-1, 4,-1, 1,11, -6,11 }} };
+    static const Piece LASERGUN[] = {
+        {{ -12,-12, 24,-14, 24,0, -12,0 }}, {{ 24,-10, 40,-10, 40,-4, 24,-4 }},
+        {{ 40,-14, 45,-14, 45,0, 40,0 }}, {{ -3,-1, 6,-1, 3,12, -6,12 }} };
+    static const Piece BOUNCER[] = {
+        {{ -10,-12, 18,-12, 18,2, -10,2 }}, {{ 18,-15, 30,-18, 30,8, 18,5 }},
+        {{ -3,0, 6,0, 3,13, -6,13 }} };
+    static const Piece HAMMER[] = {
+        {{ -14,-3, 54,-3, 54,3, -14,3 }}, {{ 46,-20, 72,-20, 72,20, 46,20 }} };
     int i;
 #define GUN(a) draw_pieces(s, c, a, (int)(sizeof(a) / sizeof(a[0])), x, y, ax, ay)
     switch (type) {
@@ -296,6 +324,27 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
     case W_GRENADE: GUN(LAUNCHER); break;
     case W_SWORD:   GUN(SWORD); break;
     case W_SPEAR:   GUN(SPEAR); break;
+    case W_MINIGUN: GUN(MINIGUN); break;
+    case W_SNIPER:  GUN(SNIPER); break;
+    case W_LASER:
+        GUN(LASERGUN);
+        world_disc(s, c, x + ax * 6 + ay * 6 * (ax < 0 ? -1 : 1),
+                   y + ay * 6 - ax * 6 * (ax < 0 ? -1 : 1), 4.0f, 0x0040F0FFu);
+        break;
+    case W_BOUNCE:
+        GUN(BOUNCER);
+        world_disc(s, c, x + ax * 34, y + ay * 34 - 5, 6.0f, 0x0070FF90u);
+        break;
+    case W_HAMMER:  GUN(HAMMER); break;
+    case W_BIGSNAKE: {
+        static const Piece CRATEGUN[] = {
+            {{ -14,-16, 26,-18, 26,4, -14,2 }}, {{ 26,-22, 40,-24, 40,10, 26,8 }},
+            {{ -3,2, 6,2, 3,14, -6,14 }} };
+        GUN(CRATEGUN);
+        world_disc(s, c, x + ax * 33, y + ay * 33 - 7, 8.0f, 0x009BD24Au);
+        world_disc(s, c, x + ax * 36, y + ay * 36 - 10, 2.2f, 0x00FF3040u);
+        break;
+    }
     case W_HOLE:
         world_disc(s, c, x + ax * 9, y + ay * 9 - 4, 13.0f, 0x00B070FFu);
         world_disc(s, c, x + ax * 9, y + ay * 9 - 4, 10.0f, 0x00080A12u);
@@ -384,7 +433,8 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
         small.x = gx - (gx - cam->x) / PS;
         small.y = gy - (gy - cam->y) / PS;
         float ax = pl->ax, ay = pl->ay;
-        if (pl->punch_t > 0 && (pl->weapon == W_SWORD || pl->weapon == W_SPEAR)) {
+        if (pl->punch_t > 0 && (pl->weapon == W_SWORD || pl->weapon == W_SPEAR ||
+                               pl->weapon == W_HAMMER)) {
             float t = (float)(PUNCH_LEN - pl->punch_t) / PUNCH_LEN;
             if (pl->weapon == W_SPEAR) {            /* jab */
                 gx += ax * sinf(t * 3.14159f) * 28;
@@ -430,28 +480,44 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
 
 /* ------------------------------------------------------------ stages */
 
-enum { ST_ICE, ST_WOOD, ST_CHAINS, ST_STEEL, ST_STONE };
-enum { BG_PEAKS, BG_HILLS, BG_CASTLE, BG_CHIMNEY, BG_CLOUDS };
+enum { ST_ICE, ST_WOOD, ST_CHAINS, ST_STEEL, ST_STONE, ST_SAND, ST_DECK, ST_SHROOM };
+enum { BG_PEAKS, BG_HILLS, BG_CASTLE, BG_CHIMNEY, BG_CLOUDS, BG_CITY, BG_DUNES,
+       BG_SEA, BG_CAVE, BG_JUNGLE };
 typedef struct {
     uint32_t sky0, sky1, far, near, stone, top, dust;
     int style, shape;
 } Theme;
 
 static const Theme THEME[NSTAGES] = {
-    { 0x00080E24, 0x00182C50, 0x00172A4A, 0x00122038, 0x002C6C80, 0x00E8FBF8, 0x00C9D8F5, ST_ICE, BG_PEAKS },
-    { 0x00161008, 0x00403018, 0x002E2214, 0x0022190E, 0x00302418, 0x008A6A34, 0x00E0B060, ST_WOOD, BG_HILLS },
-    { 0x0037322A, 0x006A6052, 0x00575044, 0x00484238, 0x00040E28, 0x00D4143C, 0x00B0A890, ST_STONE, BG_CLOUDS },
-    { 0x00241C28, 0x0052383A, 0x00433040, 0x0032222E, 0x00171226, 0x00C8324E, 0x00E08A50, ST_CHAINS, BG_CASTLE },
-    { 0x00302C28, 0x00645C50, 0x00504A42, 0x00433E37, 0x00040E28, 0x00C4183C, 0x00A89880, ST_STONE, BG_CLOUDS },
-    { 0x00061428, 0x00123050, 0x000E2440, 0x000A1C34, 0x00020814, 0x00B89C64, 0x0070D0D0, ST_STONE, BG_HILLS },
-    { 0x00100C10, 0x00382818, 0x00281C14, 0x001E1510, 0x00241C10, 0x00B89428, 0x00E0B060, ST_STONE, BG_CLOUDS },
-    { 0x00081210, 0x001A2E22, 0x00183028, 0x0012241E, 0x00142018, 0x0086B05A, 0x008AC060, ST_STONE, BG_HILLS },
-    { 0x001A0E22, 0x0046223E, 0x003E2448, 0x002E1A38, 0x00180C24, 0x00E58AC0, 0x00C890E0, ST_STONE, BG_CASTLE },
-    { 0x00101214, 0x00303840, 0x00242A32, 0x001A1F26, 0x0012161C, 0x00D0A020, 0x00909AA8, ST_STONE, BG_CHIMNEY },
-    { 0x0010141C, 0x002C3440, 0x00232B38, 0x001A212C, 0x000E1430, 0x007D8AA8, 0x00707C94, ST_STEEL, BG_CHIMNEY },
-    { 0x000C161E, 0x001E3A34, 0x00163530, 0x00102824, 0x000E201C, 0x004FC08A, 0x0060D0A0, ST_STONE, BG_HILLS },
-    { 0x00180808, 0x005C1C0E, 0x003A1210, 0x00280C0A, 0x00241416, 0x00FF8A3A, 0x00FF9A3C, ST_STONE, BG_CASTLE },
+    /* sky top, sky low, far, near, ground, cap, motes */
+    { 0x00071030, 0x002A5E86, 0x00245078, 0x00173456, 0x002C7C90, 0x00F0FFFC, 0x00DCEBFF, ST_ICE, BG_PEAKS },
+    { 0x001A1008, 0x00604420, 0x003E2C16, 0x0028190C, 0x00342616, 0x00A07C3C, 0x00E0B060, ST_WOOD, BG_CHIMNEY },
+    { 0x00302C36, 0x00857262, 0x00675A50, 0x00524842, 0x00040E28, 0x00D4143C, 0x00B0A890, ST_STONE, BG_CLOUDS },
+    { 0x0022102E, 0x00C25A3C, 0x00803848, 0x004A2238, 0x00171226, 0x00C8324E, 0x00FFB070, ST_CHAINS, BG_PEAKS },
+    { 0x00302C28, 0x00746858, 0x005A5248, 0x00463E36, 0x00040E28, 0x00C4183C, 0x00A89880, ST_STONE, BG_CLOUDS },
+    { 0x00061830, 0x001E6660, 0x00104440, 0x000A2E2C, 0x00061A18, 0x0058B858, 0x00F0D860, ST_STONE, BG_JUNGLE },
+    { 0x00060818, 0x00283458, 0x001A2240, 0x00101630, 0x000A0E20, 0x007080B0, 0x008090C0, ST_STONE, BG_CITY },
+    { 0x00081210, 0x00244832, 0x00183028, 0x0012241E, 0x00142018, 0x0086B05A, 0x008AC060, ST_STONE, BG_CAVE },
+    { 0x00241038, 0x00B8607A, 0x006C3460, 0x00442044, 0x00201030, 0x00F0A0B8, 0x00F0C0E0, ST_STONE, BG_CASTLE },
+    { 0x00101214, 0x00404A54, 0x00282E38, 0x001C222A, 0x0012161C, 0x00D0A020, 0x00909AA8, ST_STONE, BG_CHIMNEY },
+    { 0x0010141C, 0x00384454, 0x00262F3E, 0x001A212C, 0x000E1430, 0x007D8AA8, 0x00707C94, ST_STEEL, BG_CHIMNEY },
+    { 0x000A1420, 0x00346050, 0x001E443C, 0x00143028, 0x00101E18, 0x0066C890, 0x0060D0A0, ST_STONE, BG_JUNGLE },
+    { 0x00180808, 0x007A2810, 0x00481610, 0x002E0E0A, 0x00241416, 0x00FF8A3A, 0x00FF9A3C, ST_STONE, BG_CAVE },
+    { 0x002858A0, 0x00F8B060, 0x00D08040, 0x00A85C30, 0x00C88A40, 0x00F8D888, 0x00F8E0A0, ST_SAND, BG_DUNES },
+    { 0x000A0810, 0x00241C34, 0x001A1426, 0x00120E1C, 0x002C2430, 0x00706080, 0x008878A8, ST_STONE, BG_CAVE },
+    { 0x001C3060, 0x00E89878, 0x00284868, 0x00183450, 0x005A3418, 0x00B07838, 0x00F0E0C0, ST_DECK, BG_SEA },
+    { 0x00201048, 0x005890A8, 0x00305878, 0x0020385C, 0x00342048, 0x0060D0A0, 0x00B0FFE0, ST_SHROOM, BG_JUNGLE },
 };
+
+static void triangle(const Surface *s, const Camera *c, float ax, float ay,
+                     float bx, float by, float tx, float ty, uint32_t col)
+{
+    Vec v[4];
+    v[0] = to_screen(s, c, ax, ay);
+    v[1] = to_screen(s, c, bx, by);
+    v[2] = v[3] = to_screen(s, c, tx, ty);
+    fill_quad(s, v, col);
+}
 
 static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
 {
@@ -459,28 +525,56 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
     Camera far = *c;
     int i, j;
 
-    for (i = 0; i < 24; i++) {
+    for (i = 0; i < 40; i++) {
         uint32_t col = 0;
         for (j = 16; j >= 0; j -= 8) {
             int a = (th->sky0 >> j) & 255, b = (th->sky1 >> j) & 255;
-            col |= (uint32_t)(a + (b - a) * i / 23) << j;
+            col |= (uint32_t)(a + (b - a) * i / 39) << j;
         }
-        fill_rect(s, 0, s->h * i / 24, s->w, s->h * (i + 1) / 24, col);
+        fill_rect(s, 0, s->h * i / 40, s->w, s->h * (i + 1) / 40, col);
     }
-    for (i = 0; i < 36; i++) {                      /* drifting motes */
+    /* sun or moon */
+    {
+        float cx = s->w * 0.76f - c->x * 0.02f, cy = s->h * 0.22f - c->y * 0.02f;
+        float r = s->h * (th->shape == BG_DUNES ? 0.11f : 0.065f);
+        uint32_t col = th->shape == BG_DUNES || th->shape == BG_SEA ? 0x00FFE8A0u : 0x00E8F0FFu;
+        if (th->shape == BG_PEAKS || th->shape == BG_CITY || th->shape == BG_DUNES ||
+            th->shape == BG_SEA || th->shape == BG_JUNGLE || th->shape == BG_CASTLE) {
+            soft_disc(s, cx, cy, r * 2.3f, col, 34, 1);
+            soft_disc(s, cx, cy, r * 1.5f, col, 46, 1);
+            disc(s, cx, cy, r, col);
+        }
+    }
+    for (i = 0; i < 56; i++) {                      /* weather */
+        float t = (float)g->frame;
         int x = (int)((i * 431u + g->frame / (1 + i % 3)) % (uint32_t)s->w);
-        int fall = g->stage == STAGE_ICE ? (int)g->frame : -(int)(g->frame / 2);
-        int y = (((int)(i * 263) + fall) % s->h + s->h) % s->h;
-        fill_rect(s, x, y, x + 2 + i % 2, y + 2 + i % 2, th->dust);
+        int fall, y;
+        if (th->shape == BG_CITY) {                 /* rain */
+            x = (int)((i * 431u - g->frame * 4u) % (uint32_t)s->w);
+            y = (int)((i * 263u + g->frame * 17u) % (uint32_t)s->h);
+            fill_rect(s, x, y, x + 2, y + s->h / 36, th->dust);
+            continue;
+        }
+        if (th->shape == BG_DUNES) {                /* blowing sand */
+            x = (int)((i * 431u + g->frame * (5u + i % 5)) % (uint32_t)s->w);
+            y = (int)(s->h * 0.4f) + (i * 97) % (int)(s->h * 0.6f);
+            fill_rect(s, x, y, x + 9, y + 2, th->dust);
+            continue;
+        }
+        fall = g->stage == STAGE_ICE ? (int)g->frame : -(int)(g->frame / 2);
+        y = (((int)(i * 263) + fall) % s->h + s->h) % s->h;
+        x = (x + (int)(sinf(t * 0.02f + i) * 14) + s->w) % s->w;
+        disc(s, (float)x, (float)y, 1.3f + i % 3 * 0.7f, th->dust);
     }
     far.x *= 0.2f; far.y *= 0.2f;
     far.zoom = (c->zoom + s->h / 720.0f) * 0.5f;
-    for (i = 0; i < 8; i++) {                       /* distant shapes */
-        float x = -900.0f + i * 260, top = 40.0f + (i * 83) % 170;
+    for (i = 0; i < 10; i++) {                      /* distant shapes */
+        float x = -1200.0f + i * 260, top = 40.0f + (i * 83) % 170;
         switch (th->shape) {
         case BG_PEAKS:
-            for (j = 0; j < 10; j++)
-                world_rect(s, &far, x - j * 17, top + j * 34, 20 + j * 34, 36, th->far);
+            triangle(s, &far, x - 230, 620, x + 250, 620, x, top - 60, th->far);
+            triangle(s, &far, x - 56, top + 80, x + 61, top + 80, x, top - 60,
+                     (th->far >> 1 & 0x007F7F7Fu) + 0x00606870u);
             break;
         case BG_HILLS:
             world_disc(s, &far, x, 520 + (i * 83) % 140, 190.0f + (i * 61) % 90, th->far);
@@ -492,6 +586,40 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
             break;
         case BG_CHIMNEY:
             world_rect(s, &far, x, top, 56, 900, th->far);
+            for (j = 0; j < 3; j++) {               /* smoke */
+                float u = (g->frame * 0.6f + j * 60 + i * 37);
+                u -= (int)(u / 180) * 180;
+                world_disc(s, &far, x + 28 + u * 0.3f, top - 20 - u, 16 + u * 0.12f, th->near);
+            }
+            break;
+        case BG_CITY:
+            world_rect(s, &far, x, top - (i % 3) * 60, 180, 900, th->far);
+            for (j = 0; j < 24; j++)                /* lit windows */
+                if ((j * 7 + i * 5) % 6 < 2)
+                    world_rect(s, &far, x + 16 + (j % 4) * 40, top - (i % 3) * 60 + 20 + (j / 4) * 46,
+                               18, 24, 0x00E8C868u);
+            break;
+        case BG_DUNES:
+            if (i % 3 == 0)                         /* pyramids */
+                triangle(s, &far, x - 170, 520, x + 170, 520, x, top + 60, th->far);
+            world_disc(s, &far, x + 80, 700, 270, th->far);
+            break;
+        case BG_SEA: {
+            float cy = top - 40, cx = x + (g->frame % 3000) * 0.15f;
+            world_disc(s, &far, cx, cy, 36, 0x00F0C8B0u);
+            world_disc(s, &far, cx + 44, cy + 10, 30, 0x00F0C8B0u);
+            world_disc(s, &far, cx - 42, cy + 12, 26, 0x00F0C8B0u);
+            break;
+        }
+        case BG_CAVE:
+            triangle(s, &far, x - 70, -600, x + 70, -600, x + (i % 3) * 20, -200 + (i * 53) % 190, th->far);
+            triangle(s, &far, x + 30, 700, x + 230, 700, x + 130, 240 + (i * 41) % 150, th->far);
+            break;
+        case BG_JUNGLE:
+            world_rect(s, &far, x + 60, top + 60, 34, 700, th->far);
+            world_disc(s, &far, x + 77, top + 50, 100 + (i * 31) % 50, th->far);
+            world_disc(s, &far, x + 10, top + 110, 70, th->far);
+            world_disc(s, &far, x + 150, top + 100, 80, th->far);
             break;
         default:                                    /* heaped clouds */
             world_disc(s, &far, x, top + 180, 170, th->far);
@@ -501,9 +629,25 @@ static void draw_backdrop(const Surface *s, const Game *g, const Camera *c)
     far = *c;
     far.x *= 0.45f; far.y *= 0.45f;
     far.zoom = (c->zoom + s->h / 720.0f) * 0.5f;
-    for (i = 0; i < 7; i++)                         /* nearer ground */
-        world_disc(s, &far, -780.0f + i * 270, 700.0f + (i * 47) % 90,
-                   210.0f + (i * 37) % 80, th->near);
+    if (th->shape != BG_SEA && th->shape != BG_CITY)
+        for (i = 0; i < 9; i++)                     /* nearer ground */
+            world_disc(s, &far, -1080.0f + i * 270, 720.0f + (i * 47) % 90,
+                       210.0f + (i * 37) % 80, th->near);
+}
+
+/* Rolling water under the ship, in front of its hull. */
+static void draw_sea(const Surface *s, const Game *g, const Camera *c)
+{
+    int i, layer;
+    for (layer = 0; layer < 2; layer++) {
+        float base = 470.0f + layer * 70;
+        uint32_t col = layer ? 0x00103858u : 0x001C5878u;
+        Vec v = to_screen(s, c, 0, base + 14);
+        for (i = 0; i < 46; i++)
+            world_disc(s, c, -1350.0f + i * 62 + sinf(g->frame * 0.03f + layer * 2) * 30,
+                       base + 28 + sinf(g->frame * 0.06f + i * 0.9f + layer) * 16, 42, col);
+        fill_rect(s, 0, (int)(v.y + 24 * c->zoom), s->w, s->h, col);
+    }
 }
 
 static void draw_chain(const Surface *s, const Camera *c, float x, float y)
@@ -511,16 +655,6 @@ static void draw_chain(const Surface *s, const Camera *c, float x, float y)
     int i;
     for (i = 1; i < 30; i++)
         world_disc(s, c, x, y - i * 22.0f, i & 1 ? 6.0f : 4.0f, 0x00120E1Au);
-}
-
-static void triangle(const Surface *s, const Camera *c, float ax, float ay,
-                     float bx, float by, float tx, float ty, uint32_t col)
-{
-    Vec v[4];
-    v[0] = to_screen(s, c, ax, ay);
-    v[1] = to_screen(s, c, bx, by);
-    v[2] = v[3] = to_screen(s, c, tx, ty);
-    fill_quad(s, v, col);
 }
 
 static void draw_spikes(const Surface *s, const Camera *c, const Spike *k, uint32_t col)
@@ -552,30 +686,57 @@ static void draw_spikes(const Surface *s, const Camera *c, const Spike *k, uint3
     }
 }
 
-/* A little tree of our own for the outdoor stages. */
-static void draw_tree(const Surface *s, const Camera *c, float x, float y,
-                      uint32_t trunk, uint32_t leaf)
-{
-    world_rect(s, c, x - 7, y - 110, 14, 110, trunk);
-    world_disc(s, c, x, y - 135, 42, leaf);
-    world_disc(s, c, x - 32, y - 112, 28, leaf);
-    world_disc(s, c, x + 32, y - 114, 30, leaf);
-}
-
-/* The tall red tree of the spike stage: several times a fighter's height. */
+/* A tall tree, many times a fighter's height. k scales it. */
 static void draw_big_tree(const Surface *s, const Camera *c, float x, float y,
-                          uint32_t trunk, uint32_t leaf)
+                          float k, uint32_t trunk, uint32_t leaf)
 {
     static const struct { float x, y, r; } PUFF[] = {
-        { 0, -325, 78 }, { -66, -290, 55 }, { 68, -295, 58 }, { -34, -360, 55 },
-        { 40, -358, 52 }, { -80, -335, 38 }, { 86, -340, 36 }, { 5, -270, 55 },
+        { 0, -325, 92 }, { -82, -290, 68 }, { 84, -295, 70 }, { -48, -378, 66 },
+        { 52, -374, 64 }, { -112, -342, 48 }, { 118, -346, 46 }, { 5, -262, 66 },
+        { 0, -418, 46 },
     };
     int i;
-    world_rect(s, c, x - 11, y - 280, 22, 280, trunk);
-    triangle(s, c, x - 9, y - 185, x - 52, y - 240, x - 9, y - 208, trunk);
-    triangle(s, c, x + 9, y - 150, x + 46, y - 210, x + 9, y - 172, trunk);
-    for (i = 0; i < 8; i++)
-        world_disc(s, c, x + PUFF[i].x, y + PUFF[i].y, PUFF[i].r, leaf);
+    triangle(s, c, x - 26 * k, y, x + 26 * k, y, x, y - 190 * k, trunk);
+    world_rect(s, c, x - 14 * k, y - 290 * k, 28 * k, 290 * k, trunk);
+    triangle(s, c, x - 12 * k, y - 175 * k, x - 72 * k, y - 252 * k, x - 12 * k, y - 207 * k, trunk);
+    triangle(s, c, x + 12 * k, y - 135 * k, x + 68 * k, y - 224 * k, x + 12 * k, y - 167 * k, trunk);
+    for (i = 0; i < 9; i++)
+        world_disc(s, c, x + PUFF[i].x * k, y + PUFF[i].y * k, PUFF[i].r * k, leaf);
+}
+
+/* A giant mushroom cap on a stem, squashing when bounced on. */
+static void draw_mushroom(const Surface *s, const Camera *c, const Block *b, int i)
+{
+    float x = b->x + b->w / 2, y = b->y + (b->flash ? b->flash * 1.5f : 0);
+    float half = b->w / 2 + (b->flash ? b->flash : 0);
+    uint32_t cap = i & 1 ? 0x00E0486Au : 0x00B060E8u;
+    int k;
+    world_rect(s, c, x - 17, y + 14, 34, 600, 0x00D8CCB0u);
+    for (k = -3; k <= 3; k++)
+        world_disc(s, c, x + k * half / 4.0f, y + 16 - (k < 0 ? -k : k) * 1.0f,
+                   18.0f - (k < 0 ? -k : k) * 1.6f, cap);
+    world_rect(s, c, x - half, y, half * 2, 14, cap);
+    for (k = -1; k <= 1; k++)
+        world_disc(s, c, x + k * half * 0.55f, y + 12, 7, 0x00FFF0F8u);
+}
+
+/* One column of rolling ground, smooth along the top. */
+static void draw_terrain(const Surface *s, const Camera *c, const Block *b,
+                         uint32_t ground, uint32_t cap, uint32_t deep)
+{
+    Vec v[4];
+    float l = b->y - b->slope, r = b->y + b->slope, x1 = b->x + b->w + 1.5f;
+    v[0] = to_screen(s, c, b->x, l);
+    v[1] = to_screen(s, c, x1, r);
+    v[2] = to_screen(s, c, x1, 1100);
+    v[3] = to_screen(s, c, b->x, 1100);
+    fill_quad(s, v, ground);
+    v[2] = to_screen(s, c, x1, r + 120); v[3] = to_screen(s, c, b->x, l + 120);
+    v[0] = to_screen(s, c, b->x, l + 70); v[1] = to_screen(s, c, x1, r + 70);
+    fill_quad(s, v, deep);
+    v[0] = to_screen(s, c, b->x, l); v[1] = to_screen(s, c, x1, r);
+    v[2] = to_screen(s, c, x1, r + 13); v[3] = to_screen(s, c, b->x, l + 13);
+    fill_quad(s, v, cap);
 }
 
 static void wooden_box(const Surface *s, const Camera *c, float x, float y,
@@ -594,31 +755,108 @@ static void wooden_box(const Surface *s, const Camera *c, float x, float y,
                  (h - 6) * 1.36f, 3.0f, 0x00A8822Cu);
 }
 
+/* Red, striped, and it says what it does. */
+static void tnt_box(const Surface *s, const Camera *c, float x, float y,
+                    float ang, int flash)
+{
+    float h = CRATE / 2, ca = cosf(ang), sa = sinf(ang);
+    uint32_t red = flash ? 0x00FFB0A0u : 0x00C82828u;
+    world_square(s, c, x, y, ca, sa, h, h, 0x00701414u);
+    world_square(s, c, x, y, ca, sa, h - 4, h - 4, red);
+    world_square(s, c, x, y, ca, sa, h - 4, 11, 0x00F0E8D0u);
+    if (ang == 0) {
+        Vec v = to_screen(s, c, x, y - 8);
+        int cap = (int)(17 * c->zoom);
+        if (cap > 6)
+            glyphs(s, v.x - str_width("TNT", cap) * 0.5f, (int)v.y, cap, "TNT", 0x00801010u, 0);
+    }
+}
+
 static void draw_world(const Surface *s, const Game *g, const Camera *cam)
 {
     const Theme *th = &THEME[g->stage];
     int i, j;
 
     if (g->stage == STAGE_SPIKES)
-        draw_big_tree(s, cam, -610, 150, 0x00401820u, th->top);
+        draw_big_tree(s, cam, -630, 150, 1.3f, 0x00401820u, th->top);
     if (g->stage == STAGE_FOREST) {
-        draw_tree(s, cam, -660, 320, 0x00020814u, th->top);
-        draw_tree(s, cam, 660, 320, 0x00020814u, th->top);
+        draw_big_tree(s, cam, -700, 220, 1.5f, 0x00102018u, 0x00206848u);
+        draw_big_tree(s, cam, 700, 220, 1.5f, 0x00102018u, 0x00206848u);
+        draw_big_tree(s, cam, 0, 340, 1.2f, 0x00182820u, 0x00308050u);
         for (i = -1; i <= 1; i += 2) {              /* lanterns */
-            world_rect(s, cam, i * 130.0f - 4, 110, 8, 90, 0x00020814u);
-            glow(s, cam, i * 130.0f, 106, 30, 0x0040E0E0u, 160);
-            world_disc(s, cam, i * 130.0f, 106, 7, 0x00B0FFFFu);
+            world_rect(s, cam, i * 250.0f - 4, 170, 8, 90, 0x00020814u);
+            glow(s, cam, i * 250.0f, 166, 34, 0x0040E0E0u, 160);
+            world_disc(s, cam, i * 250.0f, 166, 8, 0x00B0FFFFu);
         }
+    }
+    if (g->stage == STAGE_RAIN)                     /* broken temple columns */
+        for (i = 0; i < 7; i++) {
+            float x = -750.0f + i * 250, top = -150.0f + (i * 97) % 190;
+            world_rect(s, cam, x - 26, top, 52, 520, 0x00284840u);
+            world_rect(s, cam, x - 38, top - 18, 76, 22, 0x00386050u);
+            world_rect(s, cam, x - 8, top + 4, 6, 510, 0x00183028u);
+        }
+    if (g->stage == STAGE_CAVE)                     /* glowing crystals */
+        for (i = 0; i < 6; i++) {
+            float x = -750.0f + i * 300;
+            float y = game_floor_below(g, x, -200);
+            triangle(s, cam, x - 16, y + 6, x + 12, y + 6, x - 6, y - 62, i & 1 ? 0x0060E0FFu : 0x00E070FFu);
+            triangle(s, cam, x + 2, y + 6, x + 30, y + 6, x + 28, y - 38, i & 1 ? 0x0040A0D0u : 0x00A050C0u);
+            glow(s, cam, x, y - 24, 56, i & 1 ? 0x002080A0u : 0x00803098u, 110);
+        }
+    if (g->stage == STAGE_DESERT)                   /* cacti */
+        for (i = -1; i <= 1; i += 2) {
+            float x = i * 560.0f, y = game_floor_below(g, x, -200) + 10;
+            world_line(s, cam, x, y, x, y - 170, 17, 0x002E7040u);
+            world_line(s, cam, x, y - 80, x - 46, y - 80, 11, 0x002E7040u);
+            world_line(s, cam, x - 46, y - 80, x - 46, y - 128, 11, 0x002E7040u);
+            world_line(s, cam, x, y - 106, x + 40, y - 106, 10, 0x002E7040u);
+            world_line(s, cam, x + 40, y - 106, x + 40, y - 148, 10, 0x002E7040u);
+        }
+    if (g->stage == STAGE_SHIP) {                   /* mast, sail and flag */
+        float sway = sinf(g->frame * 0.018f) * 26;
+        world_rect(s, cam, -12, -360, 24, 660, 0x003A2410u);
+        triangle(s, cam, 14, -330, 14, -40, 250 + sway, -90, 0x00E8DCC0u);
+        triangle(s, cam, -14, -300, -14, -60, -230 + sway, -90, 0x00C8BCA0u);
+        triangle(s, cam, 12, -360, 12, -322, 80 + sway, -341, 0x00E0303Cu);
+    }
+    if (g->stage == STAGE_TOWERS) {                 /* water tower */
+        world_rect(s, cam, 660, -40, 12, 180, 0x00101428u);
+        world_rect(s, cam, 790, -40, 12, 180, 0x00101428u);
+        world_rect(s, cam, 648, -130, 166, 96, 0x00384060u);
+        triangle(s, cam, 638, -130, 824, -130, 731, -186, 0x00506088u);
     }
 
     for (i = 0; i < g->nblocks; i++) {
         const Block *b = &g->block[i];
         if (b->hp <= 0) continue;
         if (b->crate) {
-            wooden_box(s, cam, b->x + b->w / 2, b->y + b->h / 2, 0, b->flash);
+            if (b->crate == 2)
+                tnt_box(s, cam, b->x + b->w / 2, b->y + b->h / 2, 0, b->flash);
+            else
+                wooden_box(s, cam, b->x + b->w / 2, b->y + b->h / 2, 0, b->flash);
             continue;
         }
-        if (th->style == ST_ICE) {
+        if (b->bounce) {
+            draw_mushroom(s, cam, b, i);
+            continue;
+        }
+        if (b->terrain) {
+            draw_terrain(s, cam, b, th->stone, th->top, th->near);
+            continue;
+        }
+        if (th->style == ST_DECK) {
+            world_rect(s, cam, b->x, b->y, b->w + 1.5f, b->h, b->flash ? 0x00F0D9A0u : th->stone);
+            world_rect(s, cam, b->x, b->y, b->w + 1.5f, 11, th->top);
+            world_rect(s, cam, b->x, b->y + 46, b->w + 1.5f, 6, 0x003A2008u);
+            if (!b->oneway && (i & 3) == 1)
+                world_disc(s, cam, b->x + 25, b->y + 80, 13, 0x00180C04u);
+        } else if (th->style == ST_SHROOM) {
+            world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00E0E0F0u : th->stone);
+            world_rect(s, cam, b->x, b->y, b->w, 10, th->top);
+            for (j = 10; j < (int)b->w - 8; j += 24)
+                world_disc(s, cam, b->x + j, b->y + 6, 4.0f + (j * 7 + i) % 7, th->top);
+        } else if (th->style == ST_ICE) {
             world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00BDF2F0u : th->stone);
             world_rect(s, cam, b->x, b->y + b->h * 0.55f, b->w, b->h * 0.45f, 0x00235668u);
             world_rect(s, cam, b->x, b->y, b->w, 9, th->top);
@@ -627,7 +865,20 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
         } else if (th->style == ST_WOOD) {
             world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00F0D9A0u : th->stone);
             world_rect(s, cam, b->x, b->y, b->w, 8, th->top);
+            if (b->w > 400) {                           /* floor boards */
+                for (j = 1; j < 6; j++)
+                    world_rect(s, cam, b->x, b->y + j * 42, b->w, 3, th->near);
+                for (j = 0; j < (int)b->w / 90; j++)
+                    world_rect(s, cam, b->x + j * 90 + (j % 3) * 14, b->y + 8 + (j % 5) * 42, 3, 34, th->near);
+            }
         } else if (th->style == ST_CHAINS) {
+            if (b->oneway && b->w < 70) {               /* bridge plank and ropes */
+                world_line(s, cam, b->x, b->y - 62, b->x + b->w, b->y - 62, 2.5f, 0x00B08858u);
+                world_line(s, cam, b->x + b->w / 2, b->y - 62, b->x + b->w / 2, b->y, 1.5f, 0x00806040u);
+                world_rect(s, cam, b->x + 2, b->y, b->w - 4, b->h, b->flash ? 0x00F0D9A0u : 0x00885828u);
+                world_rect(s, cam, b->x + 2, b->y, b->w - 4, 6, 0x00C08848u);
+                continue;
+            }
             if (b->oneway) {
                 draw_chain(s, cam, b->x + 14, b->y);
                 draw_chain(s, cam, b->x + b->w - 14, b->y);
@@ -652,7 +903,7 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
             }
         } else {                                    /* dark stone, mossy top */
             world_rect(s, cam, b->x, b->y, b->w, b->h, b->flash ? 0x00E0E0F0u : th->stone);
-            if (b->w > 60 && b->x > -780 && b->x + b->w < 780) {
+            if (b->w > 60 && b->x > -960 && b->x + b->w < 960 && b->y > -200) {
                 world_rect(s, cam, b->x - 4, b->y, b->w + 8, 8, th->top);
                 for (j = 12; j < (int)b->w - 8; j += 34)
                     world_disc(s, cam, b->x + j, b->y + 4, 5.0f + (j * 7 + i * 3) % 8, th->top);
@@ -669,25 +920,53 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
                        b->x + b->w * 0.72f, b->y + b->h, 1.5f, 0x000B1228u);
         }
     }
-    for (i = 0; i < g->nspikes; i++)
-        draw_spikes(s, cam, &g->spike[i], g->spike[i].crush ? 0x00262C36u : th->stone);
+    for (i = 0; i < g->nspikes; i++) {
+        const Spike *k = &g->spike[i];
+        if (k->fall) {                              /* stalactite */
+            float shk = k->t > 0 ? (float)((k->t & 2) * 3 - 3) : 0;
+            triangle(s, cam, k->x + shk, k->y, k->x + k->w + shk, k->y,
+                     k->x + k->w * 0.5f + shk, k->y + k->h, 0x00706080u);
+            triangle(s, cam, k->x + 8 + shk, k->y, k->x + 22 + shk, k->y,
+                     k->x + k->w * 0.45f + shk, k->y + k->h * 0.8f, 0x009888A8u);
+            continue;
+        }
+        draw_spikes(s, cam, k, k->crush ? 0x00262C36u : th->stone);
+    }
     for (i = 0; i < MAX_LOOSE; i++)
-        if (g->loose[i].live)
-            wooden_box(s, cam, g->loose[i].x, g->loose[i].y, g->loose[i].ang + 0.001f, 0);
+        if (g->loose[i].live) {
+            if (g->loose[i].tnt)
+                tnt_box(s, cam, g->loose[i].x, g->loose[i].y, g->loose[i].ang + 0.001f, 0);
+            else
+                wooden_box(s, cam, g->loose[i].x, g->loose[i].y, g->loose[i].ang + 0.001f, 0);
+        }
 
     for (i = 0; i < g->nsnakes; i++) {
         const Snake *sn = &g->snake[i];
         float d = sn->vx >= 0 ? 1.0f : -1.0f, t = g->frame * 0.25f + i * 1.7f;
-        uint32_t skin = i & 1 ? 0x009BD24Au : 0x00C9B23Au;
+        float k = sn->big ? 3.1f : 1.0f;
+        uint32_t skin = sn->big ? 0x0054B830u : i & 1 ? 0x009BD24Au : 0x00C9B23Au;
+        int parts = sn->big ? 13 : 6;
         if (sn->hp <= 0) continue;
-        for (j = 6; j >= 0; j--)
-            world_disc(s, cam, sn->x - d * j * 8, sn->y - 6 - sinf(t - j * 0.9f) * 4,
-                       7.0f - j * 0.7f, skin);
-        world_disc(s, cam, sn->x + d * 5, sn->y - 12, 7.5f, skin);
-        world_disc(s, cam, sn->x + d * 7, sn->y - 14, 2.0f, 0x00101410u);
+        for (j = parts; j >= 0; j--) {
+            float r = (7.0f - j * 4.2f / parts) * k;
+            float px = sn->x - d * j * 8 * k * (sn->big ? 0.62f : 1.0f);
+            float py = sn->y - r + 1 - fmaxf(0, sinf(t - j * 0.7f)) * 5 * k;
+            if (sn->big) world_disc(s, cam, px, py, r + 3, 0x0010200Cu);
+            world_disc(s, cam, px, py, r, skin);
+            if (sn->big && (j & 1)) world_disc(s, cam, px, py - r * 0.35f, r * 0.4f, 0x00E8D040u);
+        }
+        if (sn->big) world_disc(s, cam, sn->x + d * 5 * k, sn->y - 13 * k, 7.5f * k + 3, 0x0010200Cu);
+        world_disc(s, cam, sn->x + d * 5 * k, sn->y - 13 * k, 7.5f * k, skin);
+        world_disc(s, cam, sn->x + d * 7 * k, sn->y - 15 * k, 2.0f * k, sn->big ? 0x00FF3030u : 0x00101410u);
+        if (sn->big) {                              /* fangs */
+            triangle(s, cam, sn->x + d * 24, sn->y - 34, sn->x + d * 31, sn->y - 34,
+                     sn->x + d * 28, sn->y - 18, 0x00FFFFF0u);
+            world_rect(s, cam, sn->x - 30, sn->y - 74, 60, 7, 0x00101410u);
+            world_rect(s, cam, sn->x - 29, sn->y - 73, 58.0f * sn->hp / 110, 5, 0x00FF4050u);
+        }
         if (sn->bite > 24 || ((g->frame / 9 + i) & 3) == 0)     /* tongue */
-            world_line(s, cam, sn->x + d * 11, sn->y - 10,
-                       sn->x + d * 21, sn->y - 9, 1.2f, 0x00FF4A5Au);
+            world_line(s, cam, sn->x + d * 11 * k, sn->y - 10 * k,
+                       sn->x + d * 21 * k, sn->y - 9 * k, 1.2f * k, 0x00FF4A5Au);
     }
 
     for (i = 0; i < g->nsaws; i++) {
@@ -763,20 +1042,78 @@ static void draw_splat(const Surface *s, const Game *g, const Camera *cam, int w
         }
 }
 
-/* The menu room: wall, floor and the fighter. The menu draws the boxes. */
+/* The main menu: an evening outdoors, everything gently moving. */
 void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player)
 {
-    int i;
+    static const uint32_t SKY[4] = { 0x00141846, 0x004A2C72, 0x00C0527A, 0x00FFAE6A };
+    float t = (float)g->frame, hz, k = s->h / 720.0f;
     Vec floor = to_screen(s, cam, 0, ROOM_FLOOR);
-    for (i = 0; i < 16; i++)
-        fill_rect(s, 0, s->h * i / 16, s->w, s->h * (i + 1) / 16,
-                  ((uint32_t)(40 + i * 2) << 16) | ((uint32_t)(34 + i) << 8) | (uint32_t)(44 + i));
-    for (i = -480; i < 480; i += 80)                /* wallpaper */
-        world_rect(s, cam, i, -400, 34, 700, 0x00453A50u);
-    fill_rect(s, 0, (int)floor.y, s->w, s->h, 0x00211A24u);
-    fill_rect(s, 0, (int)floor.y, s->w, (int)floor.y + s->h / 90, 0x008A6F5Au);
-    world_rect(s, cam, -520, -600, 40, 900, 0x00120E18u);
-    world_rect(s, cam, 480, -600, 40, 900, 0x00120E18u);
+    int i, j, layer;
+
+    hz = floor.y;
+    for (i = 0; i < 60; i++) {                      /* sunset sky */
+        float u = i / 59.0f * 3.0f;
+        int seg = u >= 2 ? 2 : (int)u;
+        float f = u - seg;
+        uint32_t col = 0;
+        for (j = 16; j >= 0; j -= 8) {
+            int a = (SKY[seg] >> j) & 255, b = (SKY[seg + 1] >> j) & 255;
+            col |= (uint32_t)(a + (b - a) * f) << j;
+        }
+        fill_rect(s, 0, (int)(hz * i / 60), s->w, (int)(hz * (i + 1) / 60) + 1, col);
+    }
+    for (i = 0; i < 46; i++) {                      /* stars */
+        float tw = sinf(t * 0.05f + i * 2.3f);
+        disc(s, (float)((i * 367) % 1280) * s->w / 1280, (float)((i * 131) % 260) * k,
+             (1.0f + tw * 0.8f) * k + 0.4f, 0x00FFF4E0u);
+    }
+    soft_disc(s, s->w * 0.5f, hz - 150 * k, 250 * k, 0x00FFD890u, 40, 1);
+    soft_disc(s, s->w * 0.5f, hz - 150 * k, 170 * k, 0x00FFD890u, 60, 1);
+    disc(s, s->w * 0.5f, hz - 150 * k, 104 * k, 0x00FFE6A8u);
+    for (i = 0; i < 6; i++) {                       /* drifting clouds */
+        float x = fmodf(i * 260.0f + t * (0.25f + (i % 3) * 0.12f), 1500.0f) - 110;
+        float y = 90.0f + (i * 67) % 210;
+        uint32_t col = y > 190 ? 0x00E87C86u : 0x006C3C80u;
+        x *= s->w / 1280.0f; y *= k;
+        disc(s, x, y, 22 * k, col);
+        disc(s, x + 30 * k, y - 8 * k, 30 * k, col);
+        disc(s, x + 64 * k, y + 2 * k, 21 * k, col);
+        fill_rect(s, (int)x, (int)y, (int)(x + 64 * k), (int)(y + 23 * k), col);
+    }
+    for (layer = 0; layer < 3; layer++) {           /* mountains */
+        static const uint32_t M[3] = { 0x00864078, 0x00562A62, 0x002C1A46 };
+        float step = (330.0f - layer * 60) * k, peak = (250.0f - layer * 70) * k;
+        for (i = -1; i < 9; i++) {
+            float x = i * step + layer * 77 * k, h = peak * (0.6f + (((i + 2) * 37 + layer * 11) % 10) / 22.0f);
+            Vec v[4];
+            v[0].x = x - step * 0.85f; v[0].y = hz;
+            v[1].x = x + step * 0.85f; v[1].y = hz;
+            v[2].x = v[3].x = x; v[2].y = v[3].y = hz - h;
+            fill_quad(s, v, M[layer]);
+        }
+    }
+    for (i = 0; i < 9; i++) {                       /* paper lanterns rising */
+        float x = (float)((i * 173 + 40) % 1280) + sinf(t * 0.015f + i) * 24;
+        float y = 560.0f - fmodf(t * (0.35f + (i % 3) * 0.15f) + i * 97, 620.0f);
+        x *= s->w / 1280.0f; y *= k;
+        if (y > hz - 20 * k) continue;
+        soft_disc(s, x, y, 26 * k, 0x00FF9830u, 70, 1);
+        fill_rect(s, (int)(x - 7 * k), (int)(y - 10 * k), (int)(x + 7 * k), (int)(y + 8 * k), 0x00FFB048u);
+        fill_rect(s, (int)(x - 4 * k), (int)(y + 8 * k), (int)(x + 4 * k), (int)(y + 11 * k), 0x00803018u);
+    }
+    fill_rect(s, 0, (int)hz, s->w, s->h, 0x00181028u);          /* ground */
+    fill_rect(s, 0, (int)hz, s->w, (int)(hz + 9 * k), 0x0048B070u);
+    for (i = 0; i < 90; i++) {                      /* grass in the breeze */
+        float x = i * s->w / 89.0f, h = (10.0f + (i * 29) % 13) * k;
+        Vec a = { x, hz + 4 * k }, b = { x + sinf(t * 0.04f + i * 0.6f) * 5 * k, hz - h };
+        capsule(s, a, b, 1.8f * k, 0x0048B070u);
+    }
+    for (i = 0; i < 14; i++)                        /* fireflies */
+        soft_disc(s, (float)((i * 211) % 1280) * s->w / 1280 + sinf(t * 0.02f + i * 2) * 30 * k,
+                  hz - (24.0f + (i * 53) % 150) * k + cosf(t * 0.03f + i) * 16 * k,
+                  (4.0f + sinf(t * 0.1f + i) * 2) * k, 0x00E8FF70u, 190, 1);
+    world_rect(s, cam, -560, -700, 80, 1000, 0x00140C20u);      /* old posts */
+    world_rect(s, cam, 480, -700, 80, 1000, 0x00140C20u);
     if (show_player) draw_player(s, &g->pl[0], cam, -1, -2);
 }
 
@@ -800,16 +1137,116 @@ void draw_disc(const Surface *s, float x, float y, float r, uint32_t c)
     disc(s, x, y, r, c);
 }
 
+/* Darkens what is behind, so panels float over the scenery. */
+void draw_shade(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c, int a)
+{
+    int x, y;
+    uint32_t crb = c & 0x00FF00FFu, cg = c & 0x0000FF00u;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > s->w) x1 = s->w;
+    if (y1 > s->h) y1 = s->h;
+    for (y = y0; y < y1; y++) {
+        uint32_t *row = s->px + (long)y * s->w;
+        for (x = x0; x < x1; x++) {
+            uint32_t d = row[x];
+            row[x] = ((((d & 0x00FF00FFu) * (256 - a) + crb * a) >> 8) & 0x00FF00FFu) |
+                     ((((d & 0x0000FF00u) * (256 - a) + cg * a) >> 8) & 0x0000FF00u);
+        }
+    }
+}
+
 void draw_line(const Surface *s, float x0, float y0, float x1, float y1, float r, uint32_t c)
 {
     Vec a = { x0, y0 }, b = { x1, y1 };
     capsule(s, a, b, r, c);
 }
 
+/* Outlined, with a drop shadow. */
+static void lettering(const Surface *s, float x, int y, int cap, const char *str, uint32_t c)
+{
+    static const int D[8][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 },
+                                 { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+    int e = cap / 18 + 1, i;
+    glyphs(s, x + e, y + e * 2, cap, str, 0x00050710u, 0);
+    for (i = 0; i < (cap <= 30 ? 4 : 8); i++)
+        glyphs(s, x + D[i][0] * e, y + D[i][1] * e, cap, str, 0x000B0E1Cu, 0);
+    glyphs(s, x, y, cap, str, c, cap >= 30);
+}
+
+/* Name tags and scores repeat every frame, so small strings are drawn once
+   and kept: colour already weighted, with coverage in the top byte. */
+#define CACHE_N 24
+#define CACHE_W 320
+#define CACHE_H 80
+typedef struct {
+    char str[28];
+    int cap, w, h;
+    uint32_t color, used, px[CACHE_W * CACHE_H];
+} Label;
+
 void draw_text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
 {
-    text(s, cx + (px + 1) / 2, y + (px + 1) / 2, px, str, 0x00080C18u);
-    text(s, cx, y, px, str, c);
+    static Label cache[CACHE_N];
+    static uint32_t black[CACHE_W * CACHE_H], white[CACHE_W * CACHE_H], clock;
+    int cap = px * 8, e = cap / 18 + 1, pad = e + 1, n = 0, i, j, w, h, x0, y0;
+    int width = str_width(str, cap);
+    Label *l = 0, *old = &cache[0];
+
+    while (str[n]) n++;
+    w = width + pad * 2 + e;
+    h = cap + cap / 4 + pad * 2 + e * 2;
+    if (cap > 40 || n >= 28 || w > CACHE_W || h > CACHE_H || cap <= 0) {
+        lettering(s, cx - width * 0.5f, y, cap, str, c);    /* big: draw direct */
+        return;
+    }
+    for (i = 0; i < CACHE_N; i++) {
+        Label *k = &cache[i];
+        if (k->cap == cap && k->color == c) {
+            for (j = 0; j <= n && k->str[j] == str[j]; j++) ;
+            if (j > n) { l = k; break; }
+        }
+        if (k->used < old->used) old = k;
+    }
+    if (!l) {                   /* drawn over black and over white: the
+                                   difference tells how see-through each dot is */
+        Surface b = { black, w, h }, a = { white, w, h };
+        l = old;
+        for (i = 0; i < w * h; i++) { black[i] = 0; white[i] = 0x00FFFFFFu; }
+        lettering(&b, (float)pad, pad, cap, str, c);
+        lettering(&a, (float)pad, pad, cap, str, c);
+        for (i = 0; i < w * h; i++) {
+            int through = (int)((white[i] >> 8) & 255) - (int)((black[i] >> 8) & 255);
+            int cover = 255 - (through < 0 ? 0 : through);
+            l->px[i] = (black[i] & 0x00FFFFFFu) | ((uint32_t)cover << 24);
+        }
+        for (j = 0; j <= n; j++) l->str[j] = str[j];
+        l->cap = cap; l->color = c; l->w = w; l->h = h;
+    }
+    l->used = ++clock;
+    x0 = cx - width / 2 - pad;
+    y0 = y - pad;
+    for (j = 0; j < l->h; j++) {
+        const uint32_t *src = l->px + j * l->w;
+        uint32_t *row;
+        if (y0 + j < 0 || y0 + j >= s->h) continue;
+        row = s->px + (long)(y0 + j) * s->w;
+        for (i = 0; i < l->w; i++) {
+            uint32_t v = src[i], a = v >> 24, d, t;
+            if (!a || x0 + i < 0 || x0 + i >= s->w) continue;
+            if (a == 255) { row[x0 + i] = v & 0x00FFFFFFu; continue; }
+            d = row[x0 + i];
+            t = 255 - a;
+            row[x0 + i] = (v & 0x00FFFFFFu) +
+                          ((((d & 0x00FF00FFu) * t) >> 8) & 0x00FF00FFu) +
+                          ((((d & 0x0000FF00u) * t) >> 8) & 0x0000FF00u);
+        }
+    }
+}
+
+static void text(const Surface *s, int cx, int y, int px, const char *str, uint32_t c)
+{
+    draw_text(s, cx, y, px, str, c);
 }
 
 void render_game(const Surface *s, const Game *g)
@@ -835,6 +1272,8 @@ void render_game(const Surface *s, const Game *g)
         c.x += stage_x;
     }
     draw_world(s, g, cam);
+    if (g->stage == STAGE_SHIP)
+        draw_sea(s, g, cam);
 
     if (g->stage == STAGE_LAVA) {
         Vec v = to_screen(s, cam, 0, g->lava);
@@ -878,6 +1317,13 @@ void render_game(const Surface *s, const Game *g)
         if (g->over_t <= WIN_HOLD || !g->pl[i].dead)
             draw_player(s, &g->pl[i], cam, i, leader);
 
+    if (g->beam.t > 0) {                            /* laser rifle */
+        float w = g->beam.t * 1.1f;
+        world_line(s, cam, g->beam.x0, g->beam.y0, g->beam.x1, g->beam.y1, w, 0x0018A8D0u);
+        world_line(s, cam, g->beam.x0, g->beam.y0, g->beam.x1, g->beam.y1, w * 0.45f, 0x00E0FFFFu);
+        glow(s, cam, g->beam.x1, g->beam.y1, 50, 0x0040E0FFu, g->beam.t * 18);
+    }
+
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
@@ -889,6 +1335,16 @@ void render_game(const Surface *s, const Game *g)
         if (b->kind == B_HOLE) {
             world_disc(s, cam, b->x, b->y, 12.0f, 0x00B070FFu);
             world_disc(s, cam, b->x, b->y, 9.0f, 0x00080A12u);
+            continue;
+        }
+        if (b->kind == B_BOUNCE) {
+            glow(s, cam, b->x, b->y, 22, 0x0050FF80u, 200);
+            world_disc(s, cam, b->x, b->y, 7.0f, 0x00C0FFD0u);
+            continue;
+        }
+        if (b->kind == B_BIGSNAKE) {
+            world_disc(s, cam, b->x, b->y, 17.0f, 0x00205010u);
+            world_disc(s, cam, b->x, b->y, 13.0f, 0x009BD24Au);
             continue;
         }
         if (b->kind == B_SNAKE) {
@@ -979,7 +1435,7 @@ void render_game(const Surface *s, const Game *g)
             for (j = -1; j <= 1; j++)
                 fill_rect(s, x + j * px * 3 / 2 - px / 2, y - 3 * px,
                           x + j * px * 3 / 2 + px / 2, y - 2 * px, col);
-            text(s, x, y, px, num, col);
+            text(s, x, y, px + 1, num, col);
         }
     }
     if (g->over_t == 0 &&
@@ -988,13 +1444,13 @@ void render_game(const Surface *s, const Game *g)
         int left = g->count % COUNT_STEP;               /* numbers pop in */
         int px = s->h / 40 + (left > COUNT_STEP - 8 ? (left - COUNT_STEP + 8) / 2 : 0);
         const char *word = g->count > 0 ? num : "FIGHT!";
-        text(s, s->w / 2 + px / 2, s->h / 4 + px / 2, px, word, 0x00080C18u);
         text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
     }
     if (g->count > 0) {                                 /* which stage this is */
         static const char *const NAME[NSTAGES] = {
-            "ICE", "WAREHOUSE", "SPIKES", "CHAINS", "BIG BALL", "FOREST", "TOWERS",
-            "SNAKE PIT", "ARENA", "CRUSHERS", "FACTORY", "SNAKE RAIN", "LAVA"
+            "FROZEN LAKE", "WAREHOUSE", "SPIKES", "ROPE BRIDGE", "BIG BALL", "FOREST", "ROOFTOPS",
+            "SNAKE PIT", "ARENA", "CRUSHERS", "FACTORY", "OLD TEMPLE", "LAVA",
+            "DESERT", "CAVE", "PIRATE SHIP", "MUSHROOMS"
         };
         draw_text(s, s->w / 2, s->h / 24, s->h / 180, NAME[g->stage], 0x00E8ECF8u);
     }

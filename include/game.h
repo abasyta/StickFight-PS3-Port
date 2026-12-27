@@ -4,9 +4,10 @@
 
 #define NPLAYERS    4
 #define NPOINTS     11
-#define MAX_BLOCKS  160
+#define MAX_BLOCKS  240
 #define MAX_LOOSE   40
-#define MAX_SPIKES  16
+#define MAX_SPIKES  24
+#define MAX_FUSES   12
 #define CRATE       56.0f          /* side of a wooden crate */
 #define MAX_DROPS   4
 #define MAX_BULLETS 48
@@ -25,15 +26,17 @@
 enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
 enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE,
-       W_SWORD, W_SPEAR, W_HOLE, NWEAPONS };
-enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE };
+       W_SWORD, W_SPEAR, W_HOLE, W_MINIGUN, W_SNIPER, W_LASER, W_BOUNCE, W_HAMMER,
+       W_BIGSNAKE, NWEAPONS };
+enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE };
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
        STAGE_TOWERS, STAGE_PIT, STAGE_ARENA, STAGE_CRUSHERS, STAGE_FACTORY, STAGE_RAIN,
-       STAGE_LAVA, NSTAGES };
+       STAGE_LAVA, STAGE_DESERT, STAGE_CAVE, STAGE_SHIP, STAGE_SHROOM, NSTAGES };
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
        SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512,
-       SFX_RUMBLE = 1024 };
+       SFX_RUMBLE = 1024, SFX_SMG = 2048, SFX_SNIPER = 4096, SFX_LASER = 8192,
+       SFX_HISS = 16384 };
 
 typedef struct { float x, y; } Vec;
 /* hp <= 0: the block is gone. flash: frames to draw it bright after damage. */
@@ -42,15 +45,18 @@ typedef struct {
     int oneway, hp, flash;
     float hx, hy, ax, ay, phase;    /* home position and swing */
     float dx, dy, belt;             /* last movement; conveyor speed */
-    int crate;                      /* a wooden crate: falls if unsupported */
+    int crate;                      /* 1 wooden crate, 2 TNT: falls if unsupported */
+    int terrain, bounce;            /* rolling ground column; springy top */
+    float slope;                    /* terrain is drawn from y-slope to y+slope */
 } Block;
 /* A crate that has been knocked loose. x,y = its centre. */
-typedef struct { float x, y, vx, vy, ang, av; int hp, live; } Loose;
+typedef struct { float x, y, vx, vy, ang, av; int hp, live, tnt; } Loose;
 /* Deadly box. crush > 0: a piston, `phase` frames out of step. */
-typedef struct { float x, y, w, h; int dir, crush, phase; } Spike;
+/* fall: a stalactite; t > 0 while it rattles, vy once it drops */
+typedef struct { float x, y, w, h; int dir, crush, phase, fall, t; float vy; } Spike;
 typedef struct { float x, y, r, hx, hy, ax, phase; } Saw;
 /* owner: who threw it (-1: wild). life: frames left, 0 = stays forever. */
-typedef struct { float x, y, vx, vy; int hp, bite, owner, life; } Snake;
+typedef struct { float x, y, vx, vy; int hp, bite, owner, life, big; } Snake;
 
 typedef struct {
     float move;            /* -1 .. 1 */
@@ -71,7 +77,8 @@ typedef struct {
     int wall_cd;                    /* pause between wall jumps */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */
     int hp, dead, weapon, ammo, cooldown, score, human;
-    float walk;
+    float walk, anim;               /* run cycle; idle and air motion */
+    int land_t;                     /* squash after landing */
     uint32_t color;
     Vec p[NPOINTS], old[NPOINTS];   /* the body, always physically simulated */
     Vec scarf[SCARF], scarf_old[SCARF];
@@ -106,6 +113,8 @@ typedef struct {
     int color[NPLAYERS];            /* index into game_colors */
     int laser_t; float laser_x;     /* sudden death */
     float shake;
+    struct { float x0, y0, x1, y1; int t; } beam;         /* laser rifle flash */
+    struct { float x, y; int t; } fuse[MAX_FUSES];        /* TNT about to go off */
     float lava;                     /* height of the lava surface */
     unsigned int sfx;               /* sounds to start this frame */
 } Game;

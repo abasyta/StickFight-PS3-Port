@@ -118,7 +118,7 @@ void bot_think(Game *g, int me, Input *out)
     if (enemy >= 0) {
         float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80 * PS);
         float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
-        if (p->weapon == W_SWORD || p->weapon == W_SPEAR) {
+        if (p->weapon == W_SWORD || p->weapon == W_HAMMER || p->weapon == W_SPEAR) {
             out->ax = ex / dist;
             out->ay = ey / dist;
             if (dist < 100)
