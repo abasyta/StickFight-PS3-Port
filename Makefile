@@ -31,7 +31,7 @@ ICON0		:=	$(abspath $(dir $(firstword $(MAKEFILE_LIST))))/ICON0.PNG
 # options for code generation
 #---------------------------------------------------------------------------------
 
-CFLAGS		=	-O2 -Wall -std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
+CFLAGS		=	-O3 -ffast-math -funroll-loops -maltivec -Wall -std=gnu99 -mcpu=cell $(MACHDEP) $(INCLUDE)
 CXXFLAGS	=	$(CFLAGS)
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map

@@ -65,10 +65,31 @@ def gun(length, low, crack, body, tail):
     shot = drive(mix(click, thump, blast, air), 1.7)
     return echo(shot, [(.085, tail), (.17, tail * .5), (.29, tail * .22)])
 
+def band(s, lo, hi):
+    a, b = lowpass(s, hi), lowpass(s, lo)
+    return [x - y for x, y in zip(a, b)]
+
+# Automatic fire and pistol: crack, a barking mid body, a kick in the chest.
+def rifle():
+    crack = [v * 1.5 for v in burst(.022, 3.5, 1.0)]
+    bark = [v * 3.2 for v in band(burst(.11, 5.5, 1.0), .06, .34)]
+    kick = [v * 1.5 for v in sweep(.13, 165, 46, 3.6)]
+    air = [v * .9 for v in burst(.2, 5.0, .10)]
+    return echo(drive(mix(crack, bark, kick, air), 2.3), [(.062, .2), (.13, .1)])
+
+# The long gun: a whip crack, a deep boom, and thunder rolling away.
+def cannon():
+    crack = [v * 2.2 for v in burst(.035, 3.0, 1.0)]
+    bark = [v * 3.0 for v in band(burst(.3, 6.0, 1.0), .04, .30)]
+    boom = [v * 1.8 for v in sweep(.75, 130, 30, 3.0)]
+    roll = [v * 2.6 for v in burst(1.1, 3.6, .045)]
+    s = drive(mix(crack, bark, boom, roll), 2.4)
+    return echo(s, [(.11, .42), (.24, .27), (.41, .17), (.62, .09)])
+
 save('shot',    gun(.20, 210, 1.3, 1.0, .26))
-save('smg',     gun(.085, 250, 1.0, .9, .12))
+save('smg',     rifle())
 save('shotgun', gun(.45, 150, 1.5, 1.5, .34))
-save('sniper',  gun(.55, 180, 1.9, 1.1, .5))
+save('sniper',  cannon())
 save('laser',   echo(drive(mix(sweep(.3, 1500, 110, 2.6), [v * .6 for v in sweep(.3, 750, 60, 2.2)],
                               sweep(.22, 130, 45, 3.5)), 1.5), [(.07, .3), (.15, .15)]))
 save('hiss',    [a - b for a, b in zip(*(lambda n: (n, lowpass(n, .25)))(

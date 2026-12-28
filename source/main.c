@@ -2,7 +2,9 @@
 #include <malloc.h>
 #include <string.h>
 #include <unistd.h>
+#include <altivec.h>
 #include <ppu-types.h>
+#include <lv2/systime.h>
 #include <sysutil/video.h>
 #include <sysutil/sysutil.h>
 #include <rsx/gcm_sys.h>
@@ -81,6 +83,21 @@ static void wait_flip(void)
     while (gcmGetFlipStatus() != 0)
         usleep(200);
     gcmResetFlipStatus();
+}
+
+/* Video memory is slow to write: move 64 bytes at a time with AltiVec. */
+static void copy_frame(u32 *dst, const u32 *src, int bytes)
+{
+    const unsigned char *a = (const unsigned char *)src;
+    unsigned char *b = (unsigned char *)dst;
+    int i;
+    for (i = 0; i + 64 <= bytes; i += 64) {
+        __vector unsigned char v0 = vec_ld(i, a), v1 = vec_ld(i + 16, a);
+        __vector unsigned char v2 = vec_ld(i + 32, a), v3 = vec_ld(i + 48, a);
+        vec_st(v0, i, b); vec_st(v1, i + 16, b);
+        vec_st(v2, i + 32, b); vec_st(v3, i + 48, b);
+    }
+    if (i < bytes) memcpy(b + i, a + i, bytes - i);
 }
 
 static float stick(unsigned int v)
@@ -185,6 +202,7 @@ int main(void)
     static Game game;
     static Menu menu;
     Input in[NPLAYERS];
+    s64 last;
 
     ctx = init_video(off, buf, &w, &h);
     if (!ctx) return 1;
@@ -198,6 +216,7 @@ int main(void)
 
     memset(buf[1], 0, w * h * sizeof(u32));
     flip(ctx, 1);
+    last = sysGetSystemTime();
 
     while (running) {
         Surface s;
@@ -207,16 +226,29 @@ int main(void)
             unsigned int sfx;
             int was = menu.screen;
 
+            /* One step per 1/60 s of real time. A slow picture takes two or
+               three steps, so the fight never turns into slow motion. */
+            s64 now = sysGetSystemTime();
+            int steps = (int)((now - last + 8333) / 16667), k;
+            last = now;
+            if (steps < 1) steps = 1;
+            if (steps > 3) steps = 3;
+
             poll_pads();
             read_menu(&mi);
             memcpy(menu.plugged, plugged, sizeof(plugged));
             read_pads(in, was == SCREEN_GAME ? &game : NULL, menu.human);
-            sfx = menu_update(&menu, &mi, &in[0], &game);
-            if (menu.screen == SCREEN_QUIT) break;
-            if (menu.screen == SCREEN_GAME && was == SCREEN_GAME) {
-                game_update(&game, in, w, h);
-                sfx |= game.sfx;
+            sfx = 0;
+            for (k = 0; k < steps && menu.screen != SCREEN_QUIT; k++) {
+                was = menu.screen;
+                sfx |= menu_update(&menu, &mi, &in[0], &game);
+                if (menu.screen == SCREEN_GAME && was == SCREEN_GAME) {
+                    game_update(&game, in, w, h);
+                    sfx |= game.sfx;
+                }
+                memset(&mi, 0, sizeof(mi));    /* a press counts once */
             }
+            if (menu.screen == SCREEN_QUIT) break;
             audio_set(menu.music, menu.sfx);
             audio_update(sfx);
 
@@ -230,7 +262,7 @@ int main(void)
         }
 
         wait_flip();
-        memcpy(buf[cur], canvas, w * h * sizeof(u32));
+        copy_frame(buf[cur], canvas, w * h * sizeof(u32));
         flip(ctx, cur);
         cur ^= 1;
     }

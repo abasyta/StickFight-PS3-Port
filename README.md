@@ -34,7 +34,7 @@ spiked ball (get into a hole and hold Down), forest hills, rooftops, snake pit,
 bowl arena, crushers, factory, old temple, rising lava, desert (blasts dig
 craters), cave (falling stalactites), pirate ship (rolling deck), mushrooms.
 
-Text is set in Anton (SIL Open Font License, see FONT_LICENSE.txt).
+Text is set in Archivo Black, slanted (SIL Open Font License, see FONT_LICENSE.txt).
 
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).

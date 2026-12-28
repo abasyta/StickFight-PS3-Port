@@ -90,8 +90,8 @@ void audio_update(unsigned int m)
     if (!sfx_on) m = 0;
     if (m & SFX_SHOT)    play(shot_bin, shot_bin_size, 0.75f);
     if (m & SFX_SHOTGUN) play(shotgun_bin, shotgun_bin_size, 0.9f);
-    if (m & SFX_SMG)     play(smg_bin, smg_bin_size, 0.55f);
-    if (m & SFX_SNIPER)  play(sniper_bin, sniper_bin_size, 0.9f);
+    if (m & SFX_SMG)     play(smg_bin, smg_bin_size, 0.6f);
+    if (m & SFX_SNIPER)  play(sniper_bin, sniper_bin_size, 1.0f);
     if (m & SFX_LASER)   play(laser_bin, laser_bin_size, 0.65f);
     if (m & SFX_HISS)    play(hiss_bin, hiss_bin_size, 0.75f);
     if (m & SFX_PUNCH)   play(punch_bin, punch_bin_size, 0.8f);
@@ -113,8 +113,8 @@ void audio_update(unsigned int m)
             float s = next_sample(&music, 1);
             for (k = 0; k < VOICES; k++)
                 s += next_sample(&voice[k], 0);
-            if (s > 1) s = 1;
-            if (s < -1) s = -1;
+            if (s > 0.8f)  s = 0.8f + (s - 0.8f) / (1.0f + (s - 0.8f) * 5.0f);
+            if (s < -0.8f) s = -0.8f + (s + 0.8f) / (1.0f - (s + 0.8f) * 5.0f);
             out[i * 2] = out[i * 2 + 1] = out[i * 2 + 2] = out[i * 2 + 3] = s;
         }
         next_block = (next_block + 1) % NBLK;

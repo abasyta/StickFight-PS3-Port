@@ -18,6 +18,7 @@
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   16
+#define FLIP_LEN    22
 #define PS          0.75f           /* fighter size: small on a big stage */
 #define STAGE_ROOM  NSTAGES         /* the menu room, never in the rotation */
 #define SLIDE       30              /* frames for a stage to slide in or out */
@@ -79,6 +80,7 @@ typedef struct {
     int hp, dead, weapon, ammo, cooldown, score, human;
     float walk, anim;               /* run cycle; idle and air motion */
     int land_t;                     /* squash after landing */
+    int flip_t, flash_t;            /* somersault; muzzle flash */
     uint32_t color;
     Vec p[NPOINTS], old[NPOINTS];   /* the body, always physically simulated */
     Vec scarf[SCARF], scarf_old[SCARF];
