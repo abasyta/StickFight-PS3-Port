@@ -253,7 +253,7 @@ int main(int argc, char **argv)
             }
             play.move = 0;
         }
-        m.box = BOX_PLAY; m.screen = SCREEN_LOBBY; m.row = 5;
+        m.box = BOX_PLAY; m.screen = SCREEN_LOBBY; m.row = 4;
         for (step = 0; step < 12; step++) {             /* walk every row */
             menu_update(&m, &down, &play, &g);
             menu_render(&s, &m, &g);
@@ -289,7 +289,7 @@ int main(int argc, char **argv)
                 int q;
                 menu_init(&m);
                 if (n == 0) { m.room.pl[0].x = -270; game_pose(&m.room.pl[0], m.room.pl[0].p); }
-                m.screen = SHOT[n]; m.row = n == 2 ? 5 : 0;
+                m.screen = SHOT[n]; m.row = n == 2 ? 4 : 0;
                 m.lid_t = 12; m.box = n == 3 ? BOX_OPTIONS : BOX_PLAY;
                 menu_render(&v, &m, &g);
                 snprintf(path, sizeof(path), "%s/0_menu%d.ppm", dir, n);

@@ -3,7 +3,9 @@
 #include <string.h>
 #include "menu.h"
 
-enum { L_YOU, L_FIGHTERS, L_P2, L_P3, L_P4, L_READY };
+/* The character select: a card per seat (columns), these rows on each,
+   and one big button under them. */
+enum { L_WHO, L_COLOR, L_HAT, L_FACE, L_READY };
 
 static const char *const COLOR_NAME[NCOLORS] = {
     "RED", "BLUE", "GREEN", "YELLOW", "PURPLE", "ORANGE", "TEAL", "WHITE"
@@ -15,6 +17,7 @@ static void to_room(Menu *m)
     m->screen = SCREEN_ROOM;
     m->row = 0;
     m->lid_t = m->pop_t = m->flying = 0;
+    m->col = 0;
 }
 
 void menu_init(Menu *m)
@@ -183,34 +186,40 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
         if (in->up)   { m->row = (m->row + n - 1) % n; sfx |= SFX_BEEP; }
         if (in->down) { m->row = (m->row + 1) % n; sfx |= SFX_BEEP; }
     }
-    /* unused bot rows are skipped */
-    if (m->screen == SCREEN_LOBBY)
-        while (m->row >= L_P2 && m->row <= L_P4 && m->row - L_P2 + 1 >= m->fighters)
-            m->row = in->up ? m->row - 1 : m->row + 1;
-    if (in->ok || step) sfx |= SFX_PICKUP;
+    if (m->screen == SCREEN_LOBBY && step && m->row != L_READY) {
+        m->col = (m->col + step + NPLAYERS) % NPLAYERS;
+        sfx |= SFX_BEEP;
+    }
+    if (in->ok || (step && m->screen != SCREEN_LOBBY)) sfx |= SFX_PICKUP;
 
     switch (m->screen) {
     case SCREEN_LOBBY:
         for (n = 0; n < m->fighters; n++) {
-            /* your own buttons dress you; player 1 also dresses the row he is on */
-            int who = n, own = n;
-            if (n == 0 && m->row >= L_P2 && m->row <= L_P4) who = m->row - L_P2 + 1;
-            if (in->hat[own])  { m->hat[who] = (m->hat[who] + 1) % NHATS;    sfx |= SFX_PICKUP; }
-            if (in->face[own]) { m->face[who] = (m->face[who] + 1) % NFACES; sfx |= SFX_PICKUP; }
+            /* your own buttons dress you; player 1 also dresses the card he is on */
+            int who = n;
+            if (n == 0 && m->row != L_READY && m->col < m->fighters) who = m->col;
+            if (in->hat[n])  { m->hat[who] = (m->hat[who] + 1) % NHATS;    sfx |= SFX_PICKUP; }
+            if (in->face[n]) { m->face[who] = (m->face[who] + 1) % NFACES; sfx |= SFX_PICKUP; }
         }
         if (in->back) pop_out(m);
-        else if (m->row == L_YOU && step) cycle(m, 0, step);
-        else if (m->row == L_FIGHTERS && step)
-            m->fighters = 2 + (m->fighters - 2 + step + 3) % 3;
-        else if (m->row >= L_P2 && m->row <= L_P4 && (step || in->ok)) {
-            int who = m->row - L_P2 + 1;            /* sides: who plays; X: colour */
-            if (step) m->human[who] = !m->human[who];
-            else cycle(m, who, 1);
-        }
-        else if ((in->ok && m->row == L_READY) || in->start) {
+        else if (in->start || (in->ok && m->row == L_READY)) {
             game_start(g, m->fighters, m->color);
             for (n = 0; n < NPLAYERS; n++) { g->pl[n].hat = m->hat[n]; g->pl[n].face = m->face[n]; }
             m->screen = SCREEN_GAME;
+        }
+        else if (in->ok) {
+            int who = m->col;
+            if (who >= m->fighters) {                   /* an empty seat: fill it */
+                m->fighters = who + 1;
+                m->human[who] = 0;
+            } else if (m->row == L_WHO && who > 0) {    /* bot, person, gone */
+                if (!m->human[who]) m->human[who] = 1;
+                else if (who >= 2) { m->fighters = who; m->human[who] = 0; }
+                else m->human[who] = 0;
+            }
+            else if (m->row == L_COLOR) cycle(m, who, 1);
+            else if (m->row == L_HAT) m->hat[who] = (m->hat[who] + 1) % NHATS;
+            else if (m->row == L_FACE) m->face[who] = (m->face[who] + 1) % NFACES;
         }
         break;
     case SCREEN_OPTIONS:
@@ -236,7 +245,7 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
 
 static void item(const Surface *s, const Menu *m, int row, int y, const char *label)
 {
-    int px = m->screen == SCREEN_LOBBY ? s->h / 180 : s->h / 144;
+    int px = s->h / 144;
     int sel = m->row == row;
     if (sel) {
         int half = s->w / 6 + (int)(sinf(m->frame * 0.12f) * 8), e = px;
@@ -321,53 +330,102 @@ static void panel(const Surface *s)
     draw_box(s, x0, y1 - e, x1, y1, 0x00FFC86Au);
 }
 
+static void rounded(const Surface *s, int x0, int y0, int x1, int y1, int r, uint32_t c)
+{
+    draw_box(s, x0 + r, y0, x1 - r, y1, c);
+    draw_box(s, x0, y0 + r, x1, y1 - r, c);
+    draw_disc(s, (float)(x0 + r), (float)(y0 + r), (float)r, c);
+    draw_disc(s, (float)(x1 - r), (float)(y0 + r), (float)r, c);
+    draw_disc(s, (float)(x0 + r), (float)(y1 - r), (float)r, c);
+    draw_disc(s, (float)(x1 - r), (float)(y1 - r), (float)r, c);
+}
+
+static uint32_t darker(uint32_t c, int a)      /* a of 256 */
+{
+    return (((c & 0x00FF00FFu) * a >> 8) & 0x00FF00FFu) |
+           (((c & 0x0000FF00u) * a >> 8) & 0x0000FF00u);
+}
+
+static void lobby_render(const Surface *s, const Menu *m)
+{
+    static const char *const HAT[NHATS] = { "NO HAT", "CAP", "TOP HAT", "COWBOY",
+                                            "HEADSET", "HORNS", "WIZARD", "HEADBAND" };
+    static const char *const FACE[NFACES] = { "NO FACE", "SHADES", "GLASSES", "MASK",
+                                              "SCARF", "MUSTACHE" };
+    float k = s->h / 720.0f, ox = (s->w - 1280.0f * k) * 0.5f;
+    int px = (int)(3 * k) < 1 ? 1 : (int)(3 * k), i, r, y;
+#define X(v) ((int)(ox + (v) * k))
+#define Y(v) ((int)((v) * k))
+
+    for (y = 0; y < s->h; y += 4)                       /* a clean night sky */
+        draw_box(s, 0, y, s->w, y + 4,
+                 darker(0x00403078u, 256 - y * 190 / s->h));
+    draw_text(s, s->w / 2, Y(30), px * 2 + 1, "CHOOSE YOUR FIGHTER", 0x00FFD83Du);
+
+    for (i = 0; i < NPLAYERS; i++) {
+        int in = i < m->fighters, on = m->col == i && m->row != L_READY;
+        int x0 = X(34 + i * 307), x1 = X(34 + i * 307 + 291), mid = (x0 + x1) / 2;
+        int lift = on ? Y(8) : 0;
+        uint32_t c = in ? game_colors[m->color[i]] : 0x00606078u;
+        char who[4] = { 'P', (char)('1' + i), 0, 0 };
+        const char *row[4];
+
+        if (on)                                         /* bright frame */
+            rounded(s, x0 - Y(5), Y(105) - lift, x1 + Y(5), Y(597) - lift, Y(27), 0x00FFFFFFu);
+        rounded(s, x0, Y(110) - lift, x1, Y(592) - lift, Y(22), in ? darker(c, 92) : 0x001C1830u);
+        rounded(s, x0 + Y(8), Y(118) - lift, x1 - Y(8), Y(376) - lift, Y(16),
+                in ? darker(c, 46) : 0x00141024u);
+        if (in) {
+            draw_box(s, mid - Y(92), Y(362) - lift, mid + Y(92), Y(376) - lift, darker(c, 180));
+            render_figure(s, (float)mid, (float)(Y(362) - lift), k * 2.25f, c,
+                          m->hat[i], m->face[i], m->frame * 0.08f + i);
+        } else {
+            draw_text(s, mid, Y(210) - lift, px * 3, "+", 0x008880A8u);
+            draw_text(s, mid, Y(300) - lift, px, "PRESS CROSS", 0x008880A8u);
+        }
+        draw_text(s, x0 + Y(34), Y(128) - lift, px, who, c);
+
+        row[L_WHO] = !in ? "OFF" : i == 0 ? "YOU" : !m->human[i] ? "BOT" :
+                     m->plugged[i] ? "HUMAN" : "NO PAD";
+        row[L_COLOR] = in ? COLOR_NAME[m->color[i]] : "-";
+        row[L_HAT] = in ? HAT[m->hat[i]] : "-";
+        row[L_FACE] = in ? FACE[m->face[i]] : "-";
+        for (r = L_WHO; r <= L_FACE; r++) {
+            int top = 388 + r * 50, sel = on && m->row == r;
+            rounded(s, x0 + Y(14), Y(top) - lift, x1 - Y(14), Y(top + 42) - lift, Y(14),
+                    sel ? 0x00FFFFFFu : darker(c, in ? 60 : 30));
+            draw_text(s, mid, Y(top + 10) - lift, px, row[r],
+                      sel ? 0x00E0305Cu : in ? 0x00FFFFFFu : 0x008880A8u);
+        }
+    }
+
+    {   /* the way out of here */
+        int sel = m->row == L_READY, grow = sel ? (int)(sinf(m->frame * 0.12f) * 6 * k) : 0;
+        if (sel)
+            rounded(s, X(465) - grow - Y(5), Y(609) - Y(5), X(815) + grow + Y(5), Y(673) + Y(5),
+                    Y(30), 0x00FFFFFFu);
+        rounded(s, X(465) - grow, Y(609), X(815) + grow, Y(673), Y(26),
+                sel ? 0x00E8456Au : 0x00702840u);
+        draw_text(s, s->w / 2, Y(624), px + 1, "FIGHT!", 0x00FFFFFFu);
+    }
+    draw_text(s, s->w / 2, Y(690), px * 2 / 3 < 1 ? 1 : px * 2 / 3,
+              "CROSS: CHANGE   TRIANGLE: HAT   SQUARE: FACE   CIRCLE: BACK", 0x00B8B0D8u);
+#undef X
+#undef Y
+}
+
 void menu_render(const Surface *s, const Menu *m, const Game *g)
 {
     int px = s->h / 144, gap = s->h / 11, i;
-    float k = s->h / 720.0f;
     (void)g;
 
     if (m->screen == SCREEN_GAME) return;
+    if (m->screen == SCREEN_LOBBY) { lobby_render(s, m); return; }
     if (m->screen != SCREEN_PAUSE && !(m->screen == SCREEN_OPTIONS && m->back_to == SCREEN_PAUSE))
         room_render(s, m);
     if (m->screen == SCREEN_ROOM || m->screen == SCREEN_CLOSING) return;
 
-    if (m->screen == SCREEN_LOBBY) {
-        panel(s);
-        draw_text(s, s->w / 2, s->h / 20, px * 2, "GET READY", 0x00FFD83Du);
-        for (i = 0; i < m->fighters; i++) {
-            float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.155f;
-            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.175f), (int)(x + 78 * k),
-                     (int)(s->h * 0.40f), 0x00241C40u);
-            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.40f), (int)(x + 78 * k),
-                     (int)(s->h * 0.40f + 8 * k), game_colors[m->color[i]]);
-            render_figure(s, x, s->h * 0.40f, k * 1.5f, game_colors[m->color[i]],
-                          m->hat[i], m->face[i], m->frame * 0.08f + i);
-            {
-                char who[4] = { 'P', (char)('1' + i), 0, 0 };
-                draw_text(s, (int)x, (int)(s->h * 0.43f), px / 2 + 1,
-                          i == 0 || m->human[i] ? who : "BOT", game_colors[m->color[i]]);
-            }
-        }
-        {
-            char line[48];
-            int y = s->h * 51 / 100, h = s->h * 7 / 100;
-            strcpy(line, "YOUR COLOR: < "); strcat(line, COLOR_NAME[m->color[0]]); strcat(line, " >");
-            item(s, m, L_YOU, y, line);
-            strcpy(line, "FIGHTERS: < 0 >");
-            line[12] = (char)('0' + m->fighters);
-            item(s, m, L_FIGHTERS, y + h, line);
-            for (i = 1; i < m->fighters; i++) {
-                strcpy(line, "PLAYER 0: < "); line[7] = (char)('1' + i);
-                strcat(line, !m->human[i] ? "BOT" : m->plugged[i] ? "HUMAN" : "HUMAN - NO PAD");
-                strcat(line, " >");
-                item(s, m, L_P2 + i - 1, y + h * (1 + i), line);
-            }
-            item(s, m, L_READY, y + h * 5 + px, "READY!");
-            draw_text(s, s->w / 2, s->h * 93 / 100, px / 2,
-                      "TRIANGLE: HAT    SQUARE: FACE    CROSS: COLOR    START: FIGHT", 0x00B8B0D8u);
-        }
-    } else if (m->screen == SCREEN_EXIT) {
+    if (m->screen == SCREEN_EXIT) {
         panel(s);
         draw_text(s, s->w / 2, s->h * 35 / 100, px * 2, "EXIT GAME?", 0x00FFD83Du);
         draw_text(s, s->w / 2, s->h * 55 / 100, px, "CROSS: YES", 0x00FFFFFFu);

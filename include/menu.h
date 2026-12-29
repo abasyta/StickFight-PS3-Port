@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
     int screen, row, back_to;
+    int col;                        /* lobby: which fighter's card */
     int fighters;                   /* 2..4 */
     int human[NPLAYERS];            /* chosen in the lobby: a person or a bot */
     int plugged[NPLAYERS];          /* controllers seen (set by the caller) */
