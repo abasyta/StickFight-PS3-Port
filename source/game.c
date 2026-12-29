@@ -11,6 +11,7 @@
 #define STEP_UP     22.0f   /* walk up bumps this high */
 #define AIR_RECOVER 18      /* frames of tumbling before you can act again */
 #define BODY_H      (100.0f * PS)
+#define GETUP_LEN   34
 
 static const struct { int a, b; float len; } BONES[] = {
     { P_HEAD,  P_CHEST,   12 }, { P_CHEST,   P_HIP,     34 },
@@ -24,7 +25,7 @@ static const struct { int a, b; float len; } BONES[] = {
 
 /* How hard each joint pulls towards the pose. Loose arms give the wobble. */
 static const float MUSCLE[NPOINTS] = {
-    0.38f, 0.52f, 0.70f, 0.46f, 0.42f, 0.46f, 0.42f, 0.66f, 0.82f, 0.66f, 0.82f
+    0.25f, 0.36f, 0.62f, 0.30f, 0.27f, 0.30f, 0.27f, 0.66f, 0.82f, 0.66f, 0.82f
 };
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -595,7 +596,7 @@ static void ice_chunks(Game *g, const Block *b)
 
 static void hurt_block(Game *g, Block *b, int dmg)
 {
-    if (b->hp <= 0 || b->terrain) return;
+    if (b->hp <= 0 || b->terrain || b->hp > 9000) return;   /* bedrock never flashes */
     b->hp -= dmg;
     b->flash = 5;
     if (b->hp <= 0) {
@@ -810,6 +811,18 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
         }
     }
 
+    if (!pl->duck && pl->flip_t == 0) {             /* off balance */
+        static const int up[] = { P_HEAD, P_CHEST, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R };
+        float ca = cosf(pl->sway), sa = sinf(pl->sway);
+        for (k = 0; k < 6; k++) {
+            float px = o[up[k]].x - o[P_HIP].x, py = o[up[k]].y - o[P_HIP].y;
+            set(&o[up[k]], o[P_HIP].x + px * ca - py * sa, o[P_HIP].y + px * sa + py * ca);
+        }
+        /* and the arms fly up to catch it */
+        for (k = 2; k < 6; k++)
+            o[up[k]].y -= fminf(fabsf(pl->sway_v) * (k & 1 ? 190.0f : 90.0f), k & 1 ? 26.0f : 12.0f);
+    }
+
     if (pl->weapon != W_NONE) {
         set(&o[P_ELBOW_R], o[P_CHEST].x + pl->ax * 21, o[P_CHEST].y + pl->ay * 21 + 3);
         set(&o[P_HAND_R],  o[P_CHEST].x + pl->ax * 42, o[P_CHEST].y + pl->ay * 42);
@@ -861,9 +874,16 @@ static void animate_body(Player *pl, float root_dx, float root_dy)
     float strength = 1.0f;
     int i;
 
+    {   /* starting, stopping and turning all throw the balance */
+        float push = clampf(pl->vx - pl->last_vx, -6, 6);
+        pl->last_vx = pl->vx;
+        pl->sway_v += -push * 0.030f - pl->sway * 0.030f;
+        pl->sway_v *= 0.93f;
+        pl->sway = clampf(pl->sway + pl->sway_v, -0.85f, 0.85f);
+    }
     game_pose(pl, pose);
     if (pl->getup_t > 0)
-        strength = 0.25f + 0.75f * (1.0f - pl->getup_t / 20.0f);
+        strength = 0.18f + 0.82f * (1.0f - pl->getup_t / (float)GETUP_LEN);
 
     for (i = 0; i < NPOINTS; i++) {
         float vx, vy, k = MUSCLE[i] * strength;
@@ -879,7 +899,7 @@ static void animate_body(Player *pl, float root_dx, float root_dy)
         pl->p[i].x += root_dx * carry;   pl->p[i].y += root_dy * carry;
         pl->old[i].x += root_dx * carry; pl->old[i].y += root_dy * carry;
 
-        float damp = i >= P_KNEE_L ? 0.48f : i <= P_HIP ? 0.70f : 0.74f;
+        float damp = i >= P_KNEE_L ? 0.48f : i <= P_HIP ? 0.78f : 0.82f;
         vx = (pl->p[i].x - pl->old[i].x) * damp;
         vy = (pl->p[i].y - pl->old[i].y) * damp;
         pl->old[i] = pl->p[i];
@@ -1029,7 +1049,9 @@ static void update_ragdoll(Game *g, Player *pl)
     pl->ragdoll = 0;
     pl->vx = clampf(pl->p[P_HIP].x - pl->old[P_HIP].x, -6, 6);
     pl->vy = 0;
-    pl->getup_t = 20;                       /* muscles come back gradually */
+    pl->getup_t = GETUP_LEN;                /* muscles come back gradually */
+    pl->sway = pl->vx < 0 ? 0.6f : -0.6f;   /* up on wobbly legs */
+    pl->sway_v = 0;
     pl->dizzy_t = 80;                       /* and the head is still spinning */
 }
 
@@ -1252,7 +1274,11 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         g->block[pl->on_block].flash = 8;
         g->sfx |= SFX_JUMP;
     }
-    if (pl->grounded && !was_grounded && fall > 5) pl->land_t = fall > 14 ? 9 : 6;
+    if (pl->grounded && !was_grounded && fall > 5) {
+        pl->land_t = fall > 14 ? 9 : 6;
+        pl->sway_v += (pl->vx < -0.5f ? -1.0f : pl->vx > 0.5f ? 1.0f : (float)pl->dir) *
+                      fminf(fall, 20.0f) * 0.0065f;   /* pitch forward on touchdown */
+    }
 
     if (pl->grounded && (fabsf(pl->vx) > 5.0f || pl->skid_t > 8) && g->frame % 7 == 0)
         puffs(g, pl->x - pl->dir * 10, pl->y, 1, 0.8f, -pl->vx * 0.15f, 7.0f);

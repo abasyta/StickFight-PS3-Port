@@ -77,6 +77,7 @@ typedef struct {
     int prev_jump, prev_attack, prev_dash, prev_toss;
     int dash_t, dash_cd, on_block, on_crate;
     int wall_cd;                    /* pause between wall jumps */
+    float sway, sway_v, last_vx;    /* balance: lean of the upper body */
     int jumps;                      /* picks the next jump's shape */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */
     int hp, dead, weapon, ammo, cooldown, score, human;
