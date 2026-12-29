@@ -13,12 +13,12 @@
 #define BODY_H      (100.0f * PS)
 
 static const struct { int a, b; float len; } BONES[] = {
-    { P_HEAD,  P_CHEST,   20 }, { P_CHEST,   P_HIP,     34 },
+    { P_HEAD,  P_CHEST,   12 }, { P_CHEST,   P_HIP,     34 },
     { P_CHEST, P_ELBOW_L, 22 }, { P_ELBOW_L, P_HAND_L,  22 },
     { P_CHEST, P_ELBOW_R, 22 }, { P_ELBOW_R, P_HAND_R,  22 },
-    { P_HIP,   P_KNEE_L,  24 }, { P_KNEE_L,  P_FOOT_L,  24 },
-    { P_HIP,   P_KNEE_R,  24 }, { P_KNEE_R,  P_FOOT_R,  24 },
-    { P_HEAD,  P_HIP,     52 },      /* stops the torso folding in half */
+    { P_HIP,   P_KNEE_L,  27 }, { P_KNEE_L,  P_FOOT_L,  27 },
+    { P_HIP,   P_KNEE_R,  27 }, { P_KNEE_R,  P_FOOT_R,  27 },
+    { P_HEAD,  P_HIP,     45 },      /* stops the torso folding in half */
 };
 #define NBONES ((int)(sizeof(BONES) / sizeof(BONES[0])))
 
@@ -697,47 +697,56 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
     int k;
 
     if (!pl->grounded) {
-        float up = clampf(-pl->vy / 13.0f, -1, 1);
-        float rise = clampf(up, 0, 1), drop = clampf(-up, 0, 1);
-        float kick = sinf(pl->anim * 3.0f) * drop;      /* paddling on the way down */
+        /* leg and arm angles: rising, then falling; {thigh, knee} x2, arm x2 */
+        static const float JUMP[3][2][6] = {
+            { {  1.25f, -1.60f, -0.30f, -0.90f,  2.30f, -0.80f },      /* stride */
+              {  0.45f, -0.40f, -0.40f, -0.35f,  2.20f, -2.20f } },
+            { {  1.35f, -2.10f,  0.95f, -2.00f,  0.90f,  0.50f },      /* tuck */
+              {  0.20f, -0.90f, -0.10f, -1.20f,  2.80f, -2.80f } },
+            { {  0.85f, -0.20f, -0.85f, -0.20f,  2.60f, -2.60f },      /* star */
+              {  0.55f, -0.30f, -0.55f, -0.30f,  1.70f, -1.70f } },
+        };
+        const float (*j)[6] = JUMP[pl->jumps % 3];
+        float t = clampf(0.5f + pl->vy / 14.0f, 0, 1);  /* rising -> falling */
+        float kick = sinf(pl->anim * 3.0f) * t * 0.25f;
         float lean = clampf(pl->vx * 1.2f, -9, 9);
-        set(&o[P_HIP],   x, y - 46);
-        set(&o[P_CHEST], x + lean * 0.6f, y - 80);
-        set(&o[P_HEAD],  x + lean + d * 2, y - 100);
-        limb(&o[P_HIP], &o[P_KNEE_L], &o[P_FOOT_L], 24,
-             mixf(0.45f, 1.15f, rise) + kick * 0.25f, -mixf(0.45f, 1.35f, rise), d);
-        limb(&o[P_HIP], &o[P_KNEE_R], &o[P_FOOT_R], 24,
-             mixf(-0.35f, -0.25f, rise) - kick * 0.25f, -mixf(0.3f, 0.7f, rise), d);
+        set(&o[P_HIP],   x, y - 52);
+        set(&o[P_CHEST], x + lean * 0.6f, y - 86);
+        set(&o[P_HEAD],  x + lean + d * 2, y - 97);
+        limb(&o[P_HIP], &o[P_KNEE_L], &o[P_FOOT_L], 27,
+             mixf(j[0][0], j[1][0], t) + kick, mixf(j[0][1], j[1][1], t), d);
+        limb(&o[P_HIP], &o[P_KNEE_R], &o[P_FOOT_R], 27,
+             mixf(j[0][2], j[1][2], t) - kick, mixf(j[0][3], j[1][3], t), d);
         limb(&o[P_CHEST], &o[P_ELBOW_L], &o[P_HAND_L], 22,
-             1.45f + 0.5f * drop + kick * 0.3f, 0.45f, d);
+             mixf(j[0][4], j[1][4], t) + kick, 0.35f, d);
         limb(&o[P_CHEST], &o[P_ELBOW_R], &o[P_HAND_R], 22,
-             -1.45f - 0.5f * drop + kick * 0.3f, -0.45f, d);
+             mixf(j[0][5], j[1][5], t) + kick, -0.35f, d);
     } else {
         /* walk is the stride phase; legs scissor, the swinging knee folds */
         float ph = pl->walk, sq = clampf(pl->land_t / 8.0f, 0, 1);
         float lean = go * run * 0.20f;
         float sw = sinf(ph) * 0.78f * run, cw = cosf(ph);
-        float al = mixf(0.24f, sw, run) + sq * 0.45f;
-        float ar = mixf(-0.24f, -sw, run) - sq * 0.45f;
+        float al = mixf(0.11f, sw, run) + sq * 0.45f;
+        float ar = mixf(-0.11f, -sw, run) - sq * 0.45f;
         float fl = mixf(0.08f, 0.15f + 1.15f * clampf(cw, 0, 1), run) + sq * 0.9f;
         float fr = mixf(0.08f, 0.15f + 1.15f * clampf(-cw, 0, 1), run) + sq * 0.9f;
         float low, sway = breath * 0.06f;
         set(&o[P_HIP], x, 0);
-        limb(&o[P_HIP], &o[P_KNEE_L], &o[P_FOOT_L], 24, al, -fl, go);
-        limb(&o[P_HIP], &o[P_KNEE_R], &o[P_FOOT_R], 24, ar, -fr, go);
+        limb(&o[P_HIP], &o[P_KNEE_L], &o[P_FOOT_L], 27, al, -fl, go);
+        limb(&o[P_HIP], &o[P_KNEE_R], &o[P_FOOT_R], 27, ar, -fr, go);
         low = fmaxf(o[P_FOOT_L].y, o[P_FOOT_R].y);      /* the lower foot stands */
         o[P_HIP].y = y - low;
         o[P_KNEE_L].y += y - low;  o[P_FOOT_L].y += y - low;
         o[P_KNEE_R].y += y - low;  o[P_FOOT_R].y += y - low;
         set(&o[P_CHEST], x + sinf(lean) * 34, o[P_HIP].y - cosf(lean) * 34 + sq * 3);
-        set(&o[P_HEAD],  o[P_CHEST].x + sinf(lean) * 20 + d * 2,
-            o[P_CHEST].y - cosf(lean) * 20 + breath * 0.8f);
+        set(&o[P_HEAD],  o[P_CHEST].x + sinf(lean) * 12 + d,
+            o[P_CHEST].y - cosf(lean) * 12 + breath * 0.8f);
         /* loose arms, hanging a little clear of the body, swinging wide */
         limb(&o[P_CHEST], &o[P_ELBOW_L], &o[P_HAND_L], 22,
-             mixf(0.42f + sway, -sinf(ph) * 1.05f, run) + sq * 0.6f,
+             mixf(0.16f + sway, -sinf(ph) * 1.05f, run) + sq * 0.6f,
              mixf(0.12f, 0.75f, run), go);
         limb(&o[P_CHEST], &o[P_ELBOW_R], &o[P_HAND_R], 22,
-             mixf(-0.42f - sway, sinf(ph) * 1.05f, run) - sq * 0.6f,
+             mixf(-0.16f - sway, sinf(ph) * 1.05f, run) - sq * 0.6f,
              mixf(-0.12f, 0.75f, run), go);
     }
 
@@ -786,8 +795,8 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
     }
 
     if (pl->duck || (pl->grounded && (pl->cheer || pl->skid_t || pl->teeter))) {
-        bend(&o[P_HIP], &o[P_FOOT_L], &o[P_KNEE_L], 24, d);
-        bend(&o[P_HIP], &o[P_FOOT_R], &o[P_KNEE_R], 24, d);
+        bend(&o[P_HIP], &o[P_FOOT_L], &o[P_KNEE_L], 27, d);
+        bend(&o[P_HIP], &o[P_FOOT_R], &o[P_KNEE_R], 27, d);
         bend(&o[P_CHEST], &o[P_HAND_L], &o[P_ELBOW_L], 22, -d);
         bend(&o[P_CHEST], &o[P_HAND_R], &o[P_ELBOW_R], 22, -d);
     }
@@ -1114,6 +1123,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         pl->vy = -JUMP_SPEED;
         pl->coyote = 0;
         pl->grounded = 0;
+        pl->jumps++;
         puffs(g, pl->x, pl->y, 6, 3.5f, -pl->vx * 0.2f, 9.0f);
         streaks(g, pl->x, pl->y - 10, 0x00C8D4F0u, 3, 0, 7.0f);
         g->sfx |= SFX_JUMP;
@@ -1123,6 +1133,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
             pl->vy = -JUMP_SPEED;
             pl->wall_cd = 8;
             pl->flip_t = FLIP_LEN;
+            pl->jumps++;
             puffs(g, pl->x + side * HALF_W, pl->y - 20, 6, 1.5f, -side * 2.5f, 10.0f);
             streaks(g, pl->x, pl->y - 40, pl->color, 6, -side * 9.0f, 5.0f);
             emit(g, FX_STAR, pl->x + side * HALF_W, pl->y - 30, 0x00FFFFFFu, 2, 4.0f, 8.0f, 18);

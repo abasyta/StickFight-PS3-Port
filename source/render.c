@@ -620,12 +620,9 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
 
     for (i = 0; i < NPOINTS; i++)
         p[i] = to_screen(s, cam, w[i].x, w[i].y - 3);   /* lift by limb radius */
-    for (i = 0; i < 10; i++)                    /* thin rim, then the colour */
-        capsule(s, p[limb[i][0]], p[limb[i][1]], 4.1f * cam->zoom, 0x00080C18u);
-    disc(s, p[P_HEAD].x, p[P_HEAD].y, 11.2f * cam->zoom, 0x00080C18u);
     for (i = 0; i < 10; i++)
-        capsule(s, p[limb[i][0]], p[limb[i][1]], 3.0f * cam->zoom, body);
-    disc(s, p[P_HEAD].x, p[P_HEAD].y, 10.0f * cam->zoom, body);
+        capsule(s, p[limb[i][0]], p[limb[i][1]], 3.7f * cam->zoom, body);
+    disc(s, p[P_HEAD].x, p[P_HEAD].y, 9.6f * cam->zoom, body);
     if ((pl->ragdoll || pl->dizzy_t) && !pl->dead)  /* seeing stars */
         for (i = 0; i < 3; i++) {
             float a = pl->anim * 2.8f + pl->rag_t * 0.25f + i * 2.094f;
@@ -822,6 +819,24 @@ static void paint_scenery(const Surface *s, const Game *g)
     float k = s->h / 720.0f;
     int i, j;
 
+    if (g->stage != STAGE_DESERT && g->stage != STAGE_SHIP) {
+        /* one quiet colour, lit from the middle, so the fight stands out */
+        uint32_t edge = th->sky0, mid = (th->sky1 >> 1 & 0x007F7F7Fu) + (th->sky0 >> 1 & 0x007F7F7Fu);
+        fill_rect(s, 0, 0, s->w, s->h, edge);
+        {
+            int x, y;
+            float cx = s->w * 0.5f, cy = s->h * 0.45f, rx = 1.0f / (s->w * 0.62f), ry = 1.0f / (s->h * 0.8f);
+            for (y = 0; y < s->h; y++)
+                for (x = 0; x < s->w; x++) {
+                    float dx = (x - cx) * rx, dy = (y - cy) * ry, q = 1.0f - dx * dx - dy * dy;
+                    int a = q > 0 ? (int)(q * 256.0f) : 0;
+                    s->px[(long)y * s->w + x] =
+                        ((((edge & 0x00FF00FFu) * (256 - a) + (mid & 0x00FF00FFu) * a) >> 8) & 0x00FF00FFu) |
+                        ((((edge & 0x0000FF00u) * (256 - a) + (mid & 0x0000FF00u) * a) >> 8) & 0x0000FF00u);
+                }
+        }
+        return;
+    }
     gradient(s, th->sky0, th->sky1);
     /* the big pale moon (a sun over the sand) */
     if (th->shape != BG_CAVE) {
