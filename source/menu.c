@@ -337,11 +337,11 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
         draw_text(s, s->w / 2, s->h / 20, px * 2, "GET READY", 0x00FFD83Du);
         for (i = 0; i < m->fighters; i++) {
             float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.155f;
-            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.14f), (int)(x + 78 * k),
+            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.175f), (int)(x + 78 * k),
                      (int)(s->h * 0.40f), 0x00241C40u);
             draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.40f), (int)(x + 78 * k),
                      (int)(s->h * 0.40f + 8 * k), game_colors[m->color[i]]);
-            render_figure(s, x, s->h * 0.40f, k * 1.75f, game_colors[m->color[i]],
+            render_figure(s, x, s->h * 0.40f, k * 1.5f, game_colors[m->color[i]],
                           m->hat[i], m->face[i], m->frame * 0.08f + i);
             {
                 char who[4] = { 'P', (char)('1' + i), 0, 0 };
