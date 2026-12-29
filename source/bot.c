@@ -3,38 +3,116 @@
 #include <string.h>
 #include "game.h"
 
+static float clampa(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* How far this fighter is from a weapon on the ground. */
+static float reach(const Player *p, const Drop *d)
+{
+    return fabsf(d->x - p->x) + fabsf(d->y - p->y) * 1.4f;
+}
+
+/* Every half second or so: who do I go for, or what do I pick up? */
+static void decide(Game *g, int me)
+{
+    Player *p = &g->pl[me];
+    float best = 1e9f;
+    int i, j, want = -1, spoil = -1;
+
+    g->mind[me].think_t = 25 + game_rand(g, 30);
+    g->mind[me].miss = (game_rand(g, 201) - 100) / 100.0f * 0.2f;   /* radians off */
+    g->mind[me].fetch = -1;
+
+    if (p->weapon == W_NONE)
+        for (i = 0; i < MAX_DROPS; i++) {
+            const Drop *d = &g->drop[i];
+            float mine, theirs = 1e9f;
+            int rival = -1;
+            if (d->type == W_NONE || d->y < -250 || (g->mind[me].skip_t && g->mind[me].skip == i))
+                continue;
+            mine = reach(p, d);
+            for (j = 0; j < NPLAYERS; j++) {
+                const Player *o = &g->pl[j];
+                if (j == me || o->dead || o->weapon != W_NONE) continue;
+                if (reach(o, d) < theirs) { theirs = reach(o, d); rival = j; }
+            }
+            if (mine < theirs + 40) {           /* I can get there first */
+                if (mine < best) { best = mine; want = i; }
+            } else if (rival >= 0 && game_rand(g, 2) == 0) {
+                spoil = rival;                  /* he mustn't have it */
+            }
+        }
+    if (want >= 0) { g->mind[me].fetch = want; return; }
+    if (spoil >= 0) { g->mind[me].target = spoil; return; }
+
+    best = 1e9f;                                /* pick a victim, spread out */
+    for (i = 0; i < NPLAYERS; i++) {
+        const Player *o = &g->pl[i];
+        float cost;
+        if (i == me || o->dead) continue;
+        cost = fabsf(o->x - p->x) + fabsf(o->y - p->y) + game_rand(g, 420);
+        for (j = 0; j < NPLAYERS; j++)
+            if (j != me && !g->pl[j].dead && !g->pl[j].human && g->mind[j].fetch < 0 &&
+                g->mind[j].target == i)
+                cost += 260;                    /* no ganging up */
+        if (cost < best) { best = cost; g->mind[me].target = i; }
+    }
+}
+
 void bot_think(Game *g, int me, Input *out)
 {
     Player *p = &g->pl[me];
-    float tx = 0, ty = p->y, best = 1e9f, dx, dy;
-    int i, enemy = -1, fetching = 0;
+    float tx, ty, dx, dy;
+    int enemy = -1, i, t;
 
     memset(out, 0, sizeof(*out));
-    if (p->ragdoll) return;
-    if (p->weapon == W_NONE) {
-        for (i = 0; i < MAX_DROPS; i++) {
-            const Drop *d = &g->drop[i];
-            float dist;
-            if (d->type == W_NONE || d->y < -250) continue;
-            dist = fabsf(d->x - p->x) + fabsf(d->y - p->y);
-            if (dist < best) { best = dist; tx = d->x; ty = d->y; fetching = 1; }
+    if (g->mind[me].skip_t > 0) g->mind[me].skip_t--;
+    if (p->ragdoll) { g->mind[me].see_t = 0; return; }
+
+    t = g->mind[me].target;
+    if (--g->mind[me].think_t <= 0 || t == me || g->pl[t].dead ||
+        (g->mind[me].fetch >= 0 &&
+         (p->weapon != W_NONE || g->drop[g->mind[me].fetch].type == W_NONE)))
+        decide(g, me);
+
+    if (g->mind[me].fetch >= 0) {
+        const Drop *d = &g->drop[g->mind[me].fetch];
+        tx = d->x; ty = d->y;
+        if (++g->mind[me].chase_t > 320) {      /* can't get it: forget it */
+            g->mind[me].skip = g->mind[me].fetch;
+            g->mind[me].skip_t = 400;
+            g->mind[me].chase_t = 0;
+            g->mind[me].think_t = 0;
         }
-    }
-    if (!fetching) {
-        for (i = 0; i < NPLAYERS; i++) {
-            const Player *o = &g->pl[i];
-            float dist;
-            if (i == me || o->dead) continue;
-            dist = fabsf(o->x - p->x) + fabsf(o->y - p->y);
-            if (dist < best) { best = dist; tx = o->x; ty = o->y; enemy = i; }
-        }
-        if (enemy < 0) return;
+    } else {
+        g->mind[me].chase_t = 0;
+        enemy = g->mind[me].target;
+        if (enemy == me || g->pl[enemy].dead) return;
+        tx = g->pl[enemy].x; ty = g->pl[enemy].y;
     }
 
     dx = tx - p->x;
     dy = ty - p->y;
     if (dx > 45) out->move = 1;
     else if (dx < -45) out->move = -1;
+    if (enemy >= 0 && p->weapon != W_NONE && p->weapon != W_SWORD && p->weapon != W_HAMMER &&
+        p->weapon != W_SPEAR && fabsf(dy) < 140) {      /* shooters hang back */
+        if (fabsf(dx) < 150) out->move = dx > 0 ? -1.0f : 1.0f;
+        else if (fabsf(dx) < 380) out->move = 0;
+    }
+    if (p->grounded && (game_rand(g, 220) == 0)) out->jump = !p->prev_jump;  /* restless */
+
+    if (g->frame % 45 == (uint32_t)me) {        /* pacing on the spot? */
+        if (out->move != 0 && fabsf(p->x - g->mind[me].last_x) < 30) {
+            g->mind[me].unstick_t = 25 + game_rand(g, 30);
+            g->mind[me].way = game_rand(g, 3) ? (out->move > 0 ? -1 : 1) : (out->move > 0 ? 1 : -1);
+        }
+        g->mind[me].last_x = p->x;
+    }
+    if (g->mind[me].unstick_t > 0) {
+        g->mind[me].unstick_t--;
+        out->move = (float)g->mind[me].way;
+        if (p->grounded && g->mind[me].unstick_t % 12 == 0) out->jump = !p->prev_jump;
+    }
 
     if (p->grounded && dy < -60) {      /* find a step on the way up */
         float best_cost = 1e9f, gx = 0;
@@ -114,24 +192,35 @@ void bot_think(Game *g, int me, Input *out)
         out->dash = out->attack = 0;
     }
 
-    /* a human can dodge: bots hesitate, and their aim wobbles */
+    /* people take a moment to react, swing their aim round, and miss */
     if (enemy >= 0) {
         float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80 * PS);
         float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
-        if (p->weapon == W_SWORD || p->weapon == W_HAMMER || p->weapon == W_SPEAR) {
-            out->ax = ex / dist;
-            out->ay = ey / dist;
-            if (dist < 100)
-                out->attack = game_rand(g, 8) == 0;
-        } else if (p->weapon != W_NONE) {
-            out->ax = ex / dist + (game_rand(g, 21) - 10) * 0.012f;
-            out->ay = ey / dist + (game_rand(g, 21) - 10) * 0.012f;
-            if (dist < 620)
-                out->attack = game_rand(g, 26) == 0;
-        } else if (dist < 80 * PS) {
-            out->ax = ex / dist;
-            out->ay = ey / dist;
-            out->attack = !p->prev_attack && game_rand(g, 9) == 0;
+        float want = atan2f(ey, ex), turn;
+        int melee = p->weapon == W_SWORD || p->weapon == W_HAMMER || p->weapon == W_SPEAR;
+        int autom = p->weapon == W_SMG || p->weapon == W_MINIGUN;
+
+        turn = want + g->mind[me].miss - g->mind[me].aim;
+        while (turn > 3.14159f) turn -= 6.28318f;
+        while (turn < -3.14159f) turn += 6.28318f;
+        g->mind[me].aim += clampa(turn, -0.075f, 0.075f);
+        out->ax = cosf(g->mind[me].aim);
+        out->ay = sinf(g->mind[me].aim);
+
+        if (dist < (melee ? 110 : p->weapon ? 640 : 90)) g->mind[me].see_t++;
+        else g->mind[me].see_t = 0;
+        if (g->mind[me].rest_t > 0) g->mind[me].rest_t--;
+
+        if (g->mind[me].burst_t > 0) {          /* holding the trigger */
+            g->mind[me].burst_t--;
+            out->attack = 1;
+        } else if (g->mind[me].see_t > 18 && g->mind[me].rest_t == 0 && fabsf(turn) < 0.35f &&
+                   game_rand(g, melee ? 6 : 14) == 0) {
+            out->attack = !p->prev_attack;
+            if (autom) g->mind[me].burst_t = 10 + game_rand(g, 20);
+            g->mind[me].rest_t = (p->weapon ? 30 : 16) + game_rand(g, 40);
         }
+    } else {
+        g->mind[me].see_t = g->mind[me].burst_t = 0;
     }
 }

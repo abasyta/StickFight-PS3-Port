@@ -209,6 +209,7 @@ int main(void)
     ioPadInit(7);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_system_event, NULL);
     game_init(&game);
+    game.seed = (uint32_t)sysGetSystemTime() | 1;   /* never the same order twice */
     menu_init(&menu);
     audio_start();
     canvas = (u32 *)memalign(128, w * h * sizeof(u32));

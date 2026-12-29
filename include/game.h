@@ -33,7 +33,7 @@ enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE };
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
        STAGE_TOWERS, STAGE_PIT, STAGE_ARENA, STAGE_CRUSHERS, STAGE_FACTORY, STAGE_RAIN,
        STAGE_LAVA, STAGE_DESERT, STAGE_CAVE, STAGE_SHIP, STAGE_SHROOM, NSTAGES };
-enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING };
+enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING, FX_PUFF, FX_STREAK, FX_STAR, FX_GLOW };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
        SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512,
        SFX_RUMBLE = 1024, SFX_SMG = 2048, SFX_SNIPER = 4096, SFX_LASER = 8192,
@@ -51,7 +51,7 @@ typedef struct {
     float slope;                    /* terrain is drawn from y-slope to y+slope */
 } Block;
 /* A crate that has been knocked loose. x,y = its centre. */
-typedef struct { float x, y, vx, vy, ang, av; int hp, live, tnt; } Loose;
+typedef struct { float x, y, vx, vy, ang, av; int hp, live, tnt, ice; } Loose;
 /* Deadly box. crush > 0: a piston, `phase` frames out of step. */
 /* fall: a stalactite; t > 0 while it rattles, vy once it drops */
 typedef struct { float x, y, w, h; int dir, crush, phase, fall, t; float vy; } Spike;
@@ -81,6 +81,8 @@ typedef struct {
     float walk, anim;               /* run cycle; idle and air motion */
     int land_t;                     /* squash after landing */
     int flip_t, flash_t;            /* somersault; muzzle flash */
+    int skid_t, dizzy_t, teeter;    /* comic moments; teeter is the drop's side */
+    int cheer;                      /* dancing over the last one standing */
     uint32_t color;
     Vec p[NPOINTS], old[NPOINTS];   /* the body, always physically simulated */
     Vec scarf[SCARF], scarf_old[SCARF];
@@ -105,6 +107,15 @@ typedef struct {
     Part part[MAX_PARTS];
     Camera cam;
     uint32_t seed, frame;
+    struct {                        /* what each computer fighter has in mind */
+        int think_t, target, fetch, skip, skip_t, chase_t;
+        int see_t, burst_t, rest_t, stuck_t, unstick_t, way;
+        float last_x, aim, miss;
+    } mind[NPLAYERS];
+    int shuffle, bag_at, bag[NSTAGES];  /* stages come in a new order each time */
+    float tilt, tilt_v;             /* the ship's roll (rise per unit of x) */
+    struct { float x, y, vx, vy; int t, side, on; } shark;
+    int part_at;
     int nblocks, nspikes, nsaws, nsnakes, stage, drop_timer, over_t, winner, round;
     int freeze;                     /* hit-stop frames left */
     int round_t;                    /* frames this round has lasted */

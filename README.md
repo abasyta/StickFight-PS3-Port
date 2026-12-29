@@ -34,7 +34,7 @@ spiked ball (get into a hole and hold Down), forest hills, rooftops, snake pit,
 bowl arena, crushers, factory, old temple, rising lava, desert (blasts dig
 craters), cave (falling stalactites), pirate ship (rolling deck), mushrooms.
 
-Text is set in Archivo Black, slanted (SIL Open Font License, see FONT_LICENSE.txt).
+The lettering is the game's own, drawn by tools/gen_font.py. Stages come in a new order every match.
 
 ## Build
 GitHub Actions builds the PKG on every push to `main` (Releases page).
