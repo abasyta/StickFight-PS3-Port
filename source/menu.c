@@ -350,7 +350,7 @@ static void lobby_render(const Surface *s, const Menu *m)
 {
     static const char *const HAT[NHATS] = { "NO HAT", "CAP", "TOP HAT", "COWBOY",
                                             "HEADSET", "HORNS", "WIZARD", "HEADBAND",
-                                            "OMLET", "STEVIE", "DAMI", "ISAAC", "CRASHITO" };
+                                            "OMLET", "STEVIE", "DAMI" };
     static const char *const FACE[NFACES] = { "NO FACE", "SHADES", "GLASSES", "MASK",
                                               "SCARF", "MUSTACHE" };
     float k = s->h / 720.0f, ox = (s->w - 1280.0f * k) * 0.5f;

@@ -18,7 +18,7 @@
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   28
-#define NHATS       13
+#define NHATS       11
 #define HEADS       8               /* from here on: a whole head of its own */
 #define NFACES      6
 #define FLIP_LEN    22

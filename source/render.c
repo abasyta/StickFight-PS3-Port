@@ -263,32 +263,6 @@ static void fill_quad(const Surface *s, const Vec v[4], uint32_t c)
     }
 }
 
-/* The same with soft left and right edges, for shapes that stand alone. */
-static void smooth_quad(const Surface *s, const Vec v[4], uint32_t c)
-{
-    float top = v[0].y, bot = v[0].y;
-    int i, y, y1;
-    for (i = 1; i < 4; i++) {
-        top = fminf(top, v[i].y);
-        bot = fmaxf(bot, v[i].y);
-    }
-    y = (int)(top + 0.5f); y1 = (int)(bot + 0.5f);
-    if (y < 0) y = 0;
-    if (y1 > s->h) y1 = s->h;
-    for (; y < y1; y++) {
-        float fy = y + 0.5f, x0 = 1e9f, x1 = -1e9f;
-        for (i = 0; i < 4; i++) {
-            Vec a = v[i], b = v[(i + 1) & 3];
-            float x;
-            if ((fy < a.y) == (fy < b.y)) continue;
-            x = a.x + (b.x - a.x) * (fy - a.y) / (b.y - a.y);
-            x0 = fminf(x0, x);
-            x1 = fmaxf(x1, x);
-        }
-        if (x1 > x0) span(s, y, x0, x1, c);
-    }
-}
-
 /* A glowing shock ring: additive light in a band, smooth both sides. */
 static void ring_band(const Surface *s, float cx, float cy, float r, float w, uint32_t c, int a)
 {
@@ -354,34 +328,76 @@ static void world_line(const Surface *s, const Camera *c, float x0, float y0,
     capsule(s, to_screen(s, c, x0, y0), to_screen(s, c, x1, y1), r * c->zoom, col);
 }
 
-/* Weapons are plain black shapes with a pale rim: known at a glance.
-   Coordinates are (along the aim, below the barrel) from the grip. */
-typedef struct { float q[8]; uint32_t col; } Piece;     /* col 0: gunmetal */
+/* Weapons are dark silhouettes, drawn as smooth polygons at the screen's own
+   resolution. Points are (along the aim, below the barrel) from the grip. */
+typedef struct { uint32_t col; int n; float p[36]; } Shape;
 
-static void draw_pieces(const Surface *s, const Camera *c, const Piece *pc, int n,
+#define INK    0x000B0B12u
+#define RIMC   0x00687090u
+#define SHINE  0x003C4058u
+
+/* Any polygon, concave too: four passes per pixel row, exact across. */
+static void smooth_poly(const Surface *s, const Vec *v, int n, uint32_t col)
+{
+    static float cover[2048];
+    float top = v[0].y, bot = v[0].y, left = v[0].x, right = v[0].x;
+    int i, x, y, k, x0, x1;
+
+    for (i = 1; i < n; i++) {
+        top = fminf(top, v[i].y);  bot = fmaxf(bot, v[i].y);
+        left = fminf(left, v[i].x); right = fmaxf(right, v[i].x);
+    }
+    x0 = left < 0 ? 0 : (int)left;
+    x1 = right + 1 > s->w ? s->w : (int)right + 1;
+    if (x1 > x0 + 2047) x1 = x0 + 2047;
+    if (x1 <= x0) return;
+    for (y = top < 0 ? 0 : (int)top; y <= (int)bot && y < s->h; y++) {
+        uint32_t *row = s->px + (long)y * s->w;
+        for (x = x0; x < x1; x++) cover[x - x0] = 0;
+        for (k = 0; k < 4; k++) {
+            float yy = y + 0.125f + 0.25f * k, hit[20], t;
+            int m = 0, j;
+            for (i = 0, j = n - 1; i < n; j = i++)
+                if ((v[i].y > yy) != (v[j].y > yy)) {
+                    t = v[i].x + (v[j].x - v[i].x) * (yy - v[i].y) / (v[j].y - v[i].y);
+                    for (x = m++; x > 0 && hit[x - 1] > t; x--) hit[x] = hit[x - 1];
+                    hit[x] = t;
+                }
+            for (i = 0; i + 1 < m; i += 2) {
+                float a = fmaxf(hit[i], (float)x0), b = fminf(hit[i + 1], (float)x1);
+                int ia = (int)a, ib = (int)b;
+                if (b <= a) continue;
+                if (ia == ib) { cover[ia - x0] += (b - a) * 0.25f; continue; }
+                cover[ia - x0] += (ia + 1 - a) * 0.25f;
+                for (x = ia + 1; x < ib; x++) cover[x - x0] += 0.25f;
+                if (ib < x1) cover[ib - x0] += (b - ib) * 0.25f;
+            }
+        }
+        for (x = x0; x < x1; x++) {
+            float c = cover[x - x0];
+            if (c > 0.996f) row[x] = col;
+            else if (c > 0.004f) blend(row + x, col, (int)(c * 256));
+        }
+    }
+}
+
+static void draw_shapes(const Surface *s, const Camera *c, const Shape *sh, int count,
                         float x, float y, float ax, float ay)
 {
     float nx = -ay, ny = ax;
-    Vec v[8][4];
     int i, k, pass;
     if (ax < 0) { nx = -nx; ny = -ny; }
-    for (i = 0; i < n; i++)
-        for (k = 0; k < 4; k++) {
-            float u = pc[i].q[k * 2], w = pc[i].q[k * 2 + 1];
-            v[i][k] = to_screen(s, c, x + ax * u + nx * w, y + ay * u + ny * w);
-        }
     for (pass = 0; pass < 2; pass++)
-        for (i = 0; i < n; i++) {
-            uint32_t col = pc[i].col ? pc[i].col : 0x00566078u;
-            if (!pass) {                        /* one dark rim round it all */
-                for (k = 0; k < 4; k++)
-                    capsule(s, v[i][k], v[i][(k + 1) & 3], 2.0f * c->zoom, 0x0007090Fu);
-                continue;
+        for (i = 0; i < count; i++) {
+            Vec v[18] = { { 0, 0 } };
+            for (k = 0; k < sh[i].n; k++) {
+                float u = sh[i].p[k * 2], w = sh[i].p[k * 2 + 1];
+                v[k] = to_screen(s, c, x + ax * u + nx * w, y + ay * u + ny * w);
             }
-            smooth_quad(s, v[i], col);          /* body, lit edge, shaded belly */
-            capsule(s, v[i][0], v[i][1], 0.9f * c->zoom,
-                    ((col >> 1) & 0x007F7F7Fu) + 0x00787C84u);
-            capsule(s, v[i][3], v[i][2], 0.9f * c->zoom, (col >> 1) & 0x007F7F7Fu);
+            if (pass) smooth_poly(s, v, sh[i].n, sh[i].col);
+            else if (sh[i].col != SHINE)        /* a thin pale edge for dark stages */
+                for (k = 0; k < sh[i].n; k++)
+                    capsule(s, v[k], v[(k + 1) % sh[i].n], 1.1f * c->zoom, RIMC);
         }
 }
 
@@ -389,95 +405,162 @@ static void draw_pieces(const Surface *s, const Camera *c, const Piece *pc, int 
 static void draw_gun(const Surface *s, const Camera *c, int type,
                      float x, float y, float ax, float ay)
 {
-#define STEEL 0x00566078u
-#define DARK  0x00303648u
-#define WOOD  0x00A8642Cu
-#define BRASS 0x00E0A828u
-    static const Piece PISTOL[] = {
-        {{ -6,-12, 26,-12, 26,-4, -6,-4 }, 0x007C889Cu}, {{ -5,-4, 20,-4, 20,0, -5,0 }, DARK},
-        {{ -4,-1, 7,-1, 1,13, -10,13 }, WOOD} };
-    static const Piece SHOTGUN[] = {
-        {{ 8,-9, 46,-9, 46,-5, 8,-5 }, 0x008892A4u}, {{ 8,-4, 40,-4, 40,-1, 8,-1 }, DARK},
-        {{ 18,-4, 32,-4, 32,4, 18,4 }, WOOD}, {{ -10,-10, 10,-10, 10,2, -10,2 }, STEEL},
-        {{ -10,-7, -10,2, -28,12, -28,0 }, WOOD} };
-    static const Piece ROCKET[] = {
-        {{ -22,-16, 32,-16, 32,-1, -22,-1 }, 0x00607A38u}, {{ 32,-19, 40,-19, 40,3, 32,3 }, DARK},
-        {{ 40,-15, 52,-9, 52,-8, 40,-1 }, 0x00E03838u}, {{ -32,-20, -22,-16, -22,-1, -32,3 }, DARK},
-        {{ 4,-16, 10,-16, 10,-1, 4,-1 }, BRASS}, {{ -2,-2, 7,-2, 4,12, -5,12 }, DARK} };
-    static const Piece SMG[] = {
-        {{ -12,-13, 22,-13, 22,-1, -12,-1 }, STEEL}, {{ 22,-10, 35,-10, 35,-5, 22,-5 }, DARK},
-        {{ 0,-10, 14,-10, 14,-7, 0,-7 }, 0x00FF8A20u}, {{ 8,-2, 15,-2, 19,18, 12,18 }, DARK},
-        {{ -6,-2, 3,-2, -1,13, -10,13 }, DARK}, {{ -12,-11, -12,-6, -24,-1, -24,-10 }, DARK} };
-    static const Piece LAUNCHER[] = {
-        {{ 2,-16, 30,-16, 30,3, 2,3 }, 0x00607A38u}, {{ 26,-18, 32,-18, 32,5, 26,5 }, BRASS},
-        {{ -13,-11, 4,-11, 4,0, -13,0 }, STEEL}, {{ -13,-10, -13,0, -27,9, -27,-3 }, WOOD},
-        {{ -4,-1, 4,-1, 1,13, -7,13 }, DARK} };
-    static const Piece SWORD[] = {
-        {{ 8,-6, 62,-4, 62,4, 8,6 }, 0x00C8D4E8u}, {{ 62,-4, 78,0, 78,0, 62,4 }, 0x00E8F0FFu},
-        {{ 10,-1, 54,-1, 54,1, 10,1 }, 0x007888A0u},
-        {{ 3,-14, 9,-14, 9,14, 3,14 }, BRASS}, {{ -12,-3, 4,-3, 4,3, -12,3 }, WOOD} };
-    static const Piece SPEAR[] = {
-        {{ -40,-3, 62,-3, 62,3, -40,3 }, WOOD}, {{ 54,-5, 60,-5, 60,5, 54,5 }, BRASS},
-        {{ 60,-10, 90,0, 90,0, 60,10 }, 0x00D0DCF0u} };
-    static const Piece MINIGUN[] = {
-        {{ -16,-15, 12,-15, 12,7, -16,7 }, STEEL}, {{ 12,-13, 46,-13, 46,-8, 12,-8 }, 0x00929CB0u},
-        {{ 12,-6, 46,-6, 46,-1, 12,-1 }, 0x00929CB0u}, {{ 12,1, 46,1, 46,6, 12,6 }, 0x00929CB0u},
-        {{ 32,-15, 38,-15, 38,8, 32,8 }, DARK}, {{ -9,-9, 5,-9, 5,1, -9,1 }, BRASS},
-        {{ -11,7, -2,7, -4,18, -13,18 }, DARK} };
-    static const Piece SNIPER[] = {      /* a long fat tube with a red mouth */
-        {{ -24,-11, 60,-12, 60,-1, -24,-2 }, 0x00485868u}, {{ 58,-15, 69,-15, 69,2, 58,2 }, 0x00C8202Cu},
-        {{ -34,-14, -22,-14, -22,3, -34,3 }, WOOD}, {{ -8,-20, 20,-20, 20,-13, -8,-13 }, DARK},
-        {{ 17,-21, 22,-21, 22,-12, 17,-12 }, 0x0040C8FFu}, {{ 30,-13, 35,-13, 35,0, 30,0 }, BRASS},
-        {{ -3,-2, 5,-2, 2,12, -6,12 }, DARK} };
-    static const Piece LASERGUN[] = {
-        {{ -12,-13, 24,-15, 24,1, -12,1 }, 0x00C8D4E8u}, {{ 24,-10, 40,-10, 40,-4, 24,-4 }, DARK},
-        {{ 30,-13, 33,-13, 33,-1, 30,-1 }, 0x0030E0FFu}, {{ 40,-14, 46,-14, 46,0, 40,0 }, 0x0030E0FFu},
-        {{ -3,-1, 6,-1, 3,13, -6,13 }, DARK} };
-    static const Piece BOUNCER[] = {
-        {{ -10,-13, 18,-13, 18,3, -10,3 }, 0x007038C0u}, {{ 18,-15, 30,-19, 30,9, 18,5 }, 0x0048D878u},
-        {{ -3,1, 6,1, 3,14, -6,14 }, DARK} };
-    static const Piece HAMMER[] = {
-        {{ -16,-3.5f, 50,-3.5f, 50,3.5f, -16,3.5f }, WOOD}, {{ 46,-21, 72,-21, 72,21, 46,21 }, 0x00707C90u},
-        {{ 50,-21, 55,-21, 55,21, 50,21 }, BRASS} };
+    static const Shape PISTOL[] = {
+        { INK, 9, { -9,-13, -6,-15, 31,-15, 34,-13, 34,-4, 14,-3, 12,0, -7,0, -9,-4 } },
+        { INK, 6, { -7,-1, 5,-1, 0,17, -1,18, -11,18, -12,16 } },
+        { INK, 10, { 4,-1, 15,-2, 15,5, 12,8, 5,8, 2,6, 5,5, 11,5, 12,1, 4,2 } },
+        { INK, 4, { 27,-18, 31,-18, 31,-14, 27,-14 } },
+        { INK, 4, { -7,-17, -3,-17, -3,-14, -7,-14 } },
+        { SHINE, 4, { 9,-12, 32,-12, 32,-10.8, 9,-10.8 } },
+        { SHINE, 4, { -5,-12, -3,-12, -3,-5, -5,-5 } },
+        { SHINE, 4, { -1,-12, 1,-12, 1,-5, -1,-5 } },
+    };
+    static const Shape SMG[] = {
+        { INK, 7, { -40,-9, -37,-11, -14,-12, -14,-3, -24,-1, -37,7, -40,6 } },
+        { INK, 6, { -15,-14, 18,-14, 20,-12, 20,-2, -13,-2, -15,-4 } },
+        { INK, 4, { 20,-13, 38,-12, 38,-5, 20,-3 } },
+        { INK, 4, { 38,-10, 56,-10, 56,-7, 38,-7 } },
+        { INK, 4, { 50,-16, 53,-16, 53,-9, 50,-9 } },
+        { INK, 4, { 55,-11, 61,-11, 61,-6, 55,-6 } },
+        { INK, 4, { 21,-16, 37,-16, 37,-13, 21,-13 } },
+        { INK, 4, { -9,-17, -4,-17, -4,-13, -9,-13 } },
+        { INK, 8, { 7,-3, 17,-3, 19,7, 24,15, 29,19, 23,23, 16,18, 11,9 } },
+        { INK, 4, { -10,-3, -2,-3, -7,13, -15,11 } },
+        { INK, 8, { -3,-2, 7,-2, 6,4, -1,5, -1,3, 4,2, 5,0, -3,0 } },
+        { SHINE, 4, { -12,-11, 16,-11, 16,-9.8, -12,-9.8 } },
+        { SHINE, 4, { 22,-10.5, 36,-10.5, 36,-9.3, 22,-9.3 } },
+    };
+    static const Shape SHOTGUN[] = {
+        { INK, 8, { -38,-3, -22,-10, -8,-12, -6,-2, -14,-1, -19,2, -35,11, -39,8 } },
+        { INK, 5, { -9,-13, 14,-13, 16,-11, 16,-1, -9,-1 } },
+        { INK, 4, { 16,-12, 66,-12, 66,-8, 16,-8 } },
+        { INK, 4, { 16,-6, 54,-6, 54,-2, 16,-2 } },
+        { INK, 8, { 23,-8, 43,-8, 45,-6, 45,1, 42,3, 24,3, 21,0, 21,-6 } },
+        { INK, 4, { 61,-15, 64,-15, 64,-11, 61,-11 } },
+        { INK, 4, { 50,-8, 54,-8, 54,-5, 50,-5 } },
+        { INK, 8, { -6,-2, 5,-2, 4,5, -2,6, -2,4, 2,3, 3,0, -6,0 } },
+        { SHINE, 4, { 27,-2, 28.5,-2, 28.5,3, 27,3 } },
+        { SHINE, 4, { 33,-2, 34.5,-2, 34.5,3, 33,3 } },
+        { SHINE, 4, { 39,-2, 40.5,-2, 40.5,3, 39,3 } },
+        { SHINE, 4, { -6,-10, 13,-10, 13,-8.8, -6,-8.8 } },
+    };
+    static const Shape SNIPER[] = {
+        { INK, 12, { -44,-10, -20,-12, -12,-13, 26,-12, 28,-10, 28,-3, 2,-2, -6,1, -18,-1, -30,4, -41,10, -45,7 } },
+        { INK, 4, { 28,-10, 74,-10, 74,-6, 28,-6 } },
+        { INK, 4, { 72,-12, 82,-12, 82,-4, 72,-4 } },
+        { INK, 4, { -12,-24, 24,-24, 24,-19, -12,-19 } },
+        { INK, 4, { -20,-26, -12,-24, -12,-19, -20,-17 } },
+        { INK, 4, { 24,-24, 33,-27, 33,-16, 24,-19 } },
+        { INK, 4, { -6,-19, -2,-19, -2,-12, -6,-12 } },
+        { INK, 4, { 14,-19, 18,-19, 18,-12, 14,-12 } },
+        { INK, 4, { 10,-3, 19,-3, 19,9, 10,9 } },
+        { INK, 4, { -11,-3, -3,-3, -8,12, -16,10 } },
+        { INK, 8, { -4,-2, 8,-2, 7,4, 0,5, 0,3, 5,2, 6,0, -4,0 } },
+        { SHINE, 4, { -10,-23, 21,-23, 21,-21.8, -10,-21.8 } },
+        { SHINE, 4, { 30,-9, 70,-9, 70,-8, 30,-8 } },
+    };
+    static const Shape ROCKET[] = {
+        { INK, 8, { -50,-23, -42,-23, -38,-20, 52,-20, 52,-5, -38,-5, -42,-2, -50,-2 } },
+        { INK, 4, { 50,-22, 56,-22, 56,-3, 50,-3 } },
+        { 0x00D82C34u, 6, { 56,-21, 62,-20, 66,-15, 66,-10, 62,-5, 56,-4 } },
+        { INK, 4, { 0,-27, 14,-27, 14,-20, 0,-20 } },
+        { INK, 4, { 4,-31, 10,-31, 10,-27, 4,-27 } },
+        { INK, 4, { -6,-6, 2,-6, -2,11, -10,9 } },
+        { INK, 4, { 18,-6, 25,-6, 22,9, 16,8 } },
+        { SHINE, 4, { -36,-17, 48,-17, 48,-15.6, -36,-15.6 } },
+        { SHINE, 4, { -24,-20, -21,-20, -21,-5, -24,-5 } },
+        { SHINE, 4, { 30,-20, 33,-20, 33,-5, 30,-5 } },
+    };
+    static const Shape GRENADE[] = {
+        { INK, 6, { -34,-10, -14,-13, -12,-3, -20,-1, -32,7, -35,4 } },
+        { INK, 4, { -14,-17, 6,-17, 6,-1, -14,-1 } },
+        { INK, 8, { 6,-19, 28,-19, 32,-15, 32,3, 28,7, 6,7, 3,3, 3,-15 } },
+        { INK, 4, { 32,-15, 52,-15, 52,-6, 32,-6 } },
+        { INK, 4, { 50,-17, 57,-17, 57,-4, 50,-4 } },
+        { INK, 4, { -4,-21, 20,-21, 20,-18, -4,-18 } },
+        { INK, 4, { -10,-2, -2,-2, -7,13, -15,11 } },
+        { INK, 4, { 34,-6, 41,-6, 39,8, 33,7 } },
+        { SHINE, 4, { 8,-13, 30,-13, 30,-11.4, 8,-11.4 } },
+        { SHINE, 4, { 8,-7, 30,-7, 30,-5.4, 8,-5.4 } },
+        { SHINE, 4, { 8,-1, 30,-1, 30,0.6, 8,0.6 } },
+        { 0x00D82C34u, 4, { 54,-13, 58,-13, 58,-8, 54,-8 } },
+    };
+    static const Shape MINIGUN[] = {
+        { INK, 8, { -24,-18, -18,-22, 10,-22, 14,-18, 14,8, 10,11, -18,11, -24,7 } },
+        { INK, 4, { 14,-16, 62,-16, 62,4, 14,4 } },
+        { 0x00F0D838u, 5, { 19,-16, 27,-16, 21,4, 14,4, 14,0 } },
+        { 0x00F0D838u, 4, { 35,-16, 43,-16, 37,4, 29,4 } },
+        { 0x00F0D838u, 4, { 51,-16, 59,-16, 53,4, 45,4 } },
+        { INK, 4, { 62,-18, 69,-18, 69,6, 62,6 } },
+        { INK, 4, { -12,-28, 2,-28, 2,-22, -12,-22 } },
+        { INK, 4, { -18,10, -10,10, -13,23, -21,21 } },
+        { SHINE, 4, { -19,-17, 9,-17, 9,-15.4, -19,-15.4 } },
+    };
+    static const Shape LASER[] = {
+        { INK, 9, { -12,-14, -8,-17, 22,-17, 30,-13, 40,-12, 40,-5, 24,-4, 20,0, -12,-1 } },
+        { INK, 4, { -8,-2, 3,-2, -2,15, -12,14 } },
+        { INK, 4, { 38,-15, 44,-15, 44,-2, 38,-2 } },
+        { 0x00FF9020u, 4, { -4,-13, 14,-13, 14,-10, -4,-10 } },
+        { 0x00FF9020u, 4, { -4,-8, 10,-8, 10,-5.5, -4,-5.5 } },
+        { 0x00FFE070u, 4, { 40,-11, 45,-11, 45,-6, 40,-6 } },
+    };
+    static const Shape BOUNCE[] = {
+        { INK, 5, { -30,-7, -16,-12, -14,-2, -27,6, -31,3 } },
+        { INK, 8, { -16,-15, -6,-22, 16,-22, 24,-15, 24,-2, 16,5, -6,5, -16,-2 } },
+        { INK, 4, { 24,-15, 44,-15, 44,-2, 24,-2 } },
+        { INK, 4, { 30,-18, 35,-18, 35,1, 30,1 } },
+        { INK, 4, { 40,-19, 47,-19, 47,2, 40,2 } },
+        { INK, 4, { -11,3, -3,4, -8,17, -16,15 } },
+        { 0x00FF6A18u, 8, { -4,-16, 9,-16, 14,-11, 14,-5, 9,0, -4,0, -9,-5, -9,-11 } },
+        { 0x00FFD050u, 8, { -1,-12, 6,-12, 9,-9, 9,-7, 6,-4, -1,-4, -4,-7, -4,-9 } },
+    };
+    static const Shape SWORD[] = {
+        { 0x00E4ECF8u, 8, { 10,-5, 58,-7, 72,-9, 80,-10, 76,-3, 66,3, 52,5, 10,5 } },
+        { 0x00A8B4C8u, 4, { 12,-0.8, 62,-0.8, 62,0.8, 12,0.8 } },
+        { INK, 4, { 4,-11, 10,-11, 10,11, 4,11 } },
+        { INK, 5, { -14,-4, 4,-4, 4,4, -14,4, -18,0 } },
+    };
+    static const Shape SPEAR[] = {
+        { INK, 4, { -48,-2.6, 62,-2.6, 62,2.6, -48,2.6 } },
+        { INK, 5, { 60,-4, 68,-10, 90,0, 68,10, 60,4 } },
+        { INK, 4, { 56,-5, 61,-5, 61,5, 56,5 } },
+        { SHINE, 4, { 70,-1, 84,-1, 84,0.4, 70,0.4 } },
+    };
+    static const Shape HAMMER[] = {
+        { INK, 4, { -18,-3, 50,-3, 50,3, -18,3 } },
+        { INK, 8, { 46,-19, 50,-23, 68,-23, 72,-19, 72,19, 68,23, 50,23, 46,19 } },
+        { SHINE, 4, { 52,-19, 55,-19, 55,19, 52,19 } },
+        { SHINE, 4, { 63,-19, 66,-19, 66,19, 63,19 } },
+        { SHINE, 4, { -14,-1.5, 6,-1.5, 6,0, -14,0 } },
+    };
+    static const Shape CRATEGUN[] = {
+        { INK, 8, { -18,-14, -12,-18, 24,-19, 28,-16, 28,4, 24,7, -12,5, -18,1 } },
+        { INK, 6, { 28,-20, 42,-25, 45,-22, 45,10, 42,13, 28,8 } },
+        { INK, 4, { -6,4, 2,4, -2,18, -10,16 } },
+        { SHINE, 4, { -12,-13, 22,-13, 22,-11.4, -12,-11.4 } },
+    };
+    float nx = -ay, ny = ax;
     int i;
-#define GUN(a) draw_pieces(s, c, a, (int)(sizeof(a) / sizeof(a[0])), x, y, ax, ay)
+    if (ax < 0) { nx = -nx; ny = -ny; }
+#define GUN(a) draw_shapes(s, c, a, (int)(sizeof(a) / sizeof(a[0])), x, y, ax, ay)
     switch (type) {
-    case W_PISTOL:  GUN(PISTOL); break;
+    case W_PISTOL: GUN(PISTOL); break;
+    case W_SMG: GUN(SMG); break;
     case W_SHOTGUN: GUN(SHOTGUN); break;
-    case W_ROCKET:  GUN(ROCKET); break;
-    case W_SMG:     GUN(SMG); break;
-    case W_GRENADE: GUN(LAUNCHER); break;
-    case W_SWORD:   GUN(SWORD); break;
-    case W_SPEAR:   GUN(SPEAR); break;
+    case W_SNIPER: GUN(SNIPER); break;
+    case W_ROCKET: GUN(ROCKET); break;
+    case W_GRENADE: GUN(GRENADE); break;
     case W_MINIGUN: GUN(MINIGUN); break;
-    case W_SNIPER:
-        GUN(SNIPER);
-        {
-            float nx = -ay, ny = ax;
-            if (ax < 0) { nx = -nx; ny = -ny; }
-            world_line(s, c, x + ax * 66 + nx * -12, y + ay * 66 + ny * -12,
-                       x + ax * 66 - nx * 0, y + ay * 66 - ny * 0, 2.6f, 0x00E01830u);
-        }
-        break;
-    case W_LASER:
-        GUN(LASERGUN);
-        world_disc(s, c, x + ax * 6 + ay * 6 * (ax < 0 ? -1 : 1),
-                   y + ay * 6 - ax * 6 * (ax < 0 ? -1 : 1), 4.0f, 0x0040F0FFu);
-        break;
-    case W_BOUNCE:
-        GUN(BOUNCER);
-        world_disc(s, c, x + ax * 34, y + ay * 34 - 5, 6.0f, 0x0070FF90u);
-        break;
-    case W_HAMMER:  GUN(HAMMER); break;
-    case W_BIGSNAKE: {
-        static const Piece CRATEGUN[] = {
-            {{ -14,-16, 26,-18, 26,4, -14,2 }}, {{ 26,-22, 40,-24, 40,10, 26,8 }},
-            {{ -3,2, 6,2, 3,14, -6,14 }} };
+    case W_LASER: GUN(LASER); break;
+    case W_BOUNCE: GUN(BOUNCE); break;
+    case W_SWORD: GUN(SWORD); break;
+    case W_SPEAR: GUN(SPEAR); break;
+    case W_HAMMER: GUN(HAMMER); break;
+    case W_BIGSNAKE:
         GUN(CRATEGUN);
-        world_disc(s, c, x + ax * 33, y + ay * 33 - 7, 8.0f, 0x009BD24Au);
-        world_disc(s, c, x + ax * 36, y + ay * 36 - 10, 2.2f, 0x00FF3040u);
+        world_disc(s, c, x + ax * 36 + nx * -7, y + ay * 36 + ny * -7, 8.0f, 0x009BD24Au);
+        world_disc(s, c, x + ax * 39 + nx * -10, y + ay * 39 + ny * -10, 2.2f, 0x00FF3040u);
         break;
-    }
     case W_HOLE:
         world_disc(s, c, x + ax * 9, y + ay * 9 - 4, 13.0f, 0x00B070FFu);
         world_disc(s, c, x + ax * 9, y + ay * 9 - 4, 10.0f, 0x00080A12u);
@@ -512,7 +595,8 @@ static void muzzle_flash(const Surface *s, const Camera *c, const Player *pl,
                          float gx, float gy, float ax, float ay)
 {
     int w = pl->weapon;
-    float len = (w == W_PISTOL ? 27 : w == W_SMG ? 35 : w == W_SNIPER ? 66 : 46) * PS;
+    float len = (w == W_PISTOL ? 34 : w == W_SMG ? 61 : w == W_SNIPER ? 82 :
+                 w == W_SHOTGUN ? 66 : w == W_MINIGUN ? 69 : w == W_LASER ? 45 : 56) * PS;
     float nx = -ay, ny = ax, k, mx, my;
     Vec v[4], o;
     int i;
@@ -538,8 +622,9 @@ static void muzzle_flash(const Surface *s, const Camera *c, const Player *pl,
 static void sight_line(const Surface *s, const Game *g, const Camera *c, int who)
 {
     const Player *pl = &g->pl[who];
-    float h = (pl->duck && pl->grounded ? 42.0f : 80.0f) * PS;
-    float x = pl->x + pl->ax * 30 * PS, y = pl->y - h + pl->ay * 30 * PS;
+    float side = pl->ax < 0 ? -1.0f : 1.0f;     /* straight out of the barrel */
+    float x = pl->p[P_HAND_R].x + pl->ay * side * 8 * PS;
+    float y = pl->p[P_HAND_R].y - 3 - pl->ax * side * 8 * PS;
     float t;
     Vec a, b;
     int i, j, n;
@@ -556,8 +641,8 @@ static void sight_line(const Surface *s, const Game *g, const Camera *c, int who
                    fabsf(px - g->pl[i].p[P_CHEST].x) < 14 && fabsf(py - g->pl[i].p[P_CHEST].y) < 30;
         if (stop) break;
     }
-    if (t <= 56) return;
-    a = to_screen(s, c, x + pl->ax * 52, y + pl->ay * 52);
+    if (t <= 84 * PS) return;
+    a = to_screen(s, c, x + pl->ax * 82 * PS, y + pl->ay * 82 * PS);
     b = to_screen(s, c, x + pl->ax * t, y + pl->ay * t);
     n = (int)fmaxf(fabsf(b.x - a.x), fabsf(b.y - a.y)) + 1;
     for (i = 0; i <= n; i++) {                  /* a glowing hair line */
@@ -671,59 +756,31 @@ static void friend_head(const Head *h, int which, float t)
         hdot(h, 5.3f, 2.5f, 1.6f, 0x00181018u);
         hline(h, 1, 6, 8, 5, 1.1f, 0x00302018u);
         break;
-    case 10:                                            /* Dami: a head of blue fire */
-        for (i = 0; i < 6; i++) {
-            float a = -9 + i * 3.4f, high = 13 + 7 * sinf(t * 6 + i * 2.1f) + (i == 2 ? 6 : 0);
-            hquad(h, a - 4.5f, 4, a + 4.5f, 4, a - w * 1.3f, 8 + high, a - w * 1.3f, 8 + high,
-                  0x001860F0u);
-            hquad(h, a - 2.5f, 4, a + 2.5f, 4, a - w * 0.8f, 6 + high * 0.6f,
-                  a - w * 0.8f, 6 + high * 0.6f, 0x0050D0FFu);
-        }
-        hdot(h, 0, 0, 11.0f, 0x00101C48u);
-        hquad(h, -1, 4.5f, 5, 2, 4, -0.5f, -0.5f, 0.5f, 0x0080F0FFu);   /* bright eyes */
-        hquad(h, 6.5f, 2, 11, 4.5f, 10, 0.5f, 7, -0.5f, 0x0080F0FFu);
-        hline(h, 0, -5, 3, -6.5f, 1.0f, 0x0080F0FFu);
-        hline(h, 3, -6.5f, 9, -4.5f, 1.0f, 0x0080F0FFu);
-        break;
-    case 11: {                                          /* Isaac: a young dragon */
-        float jaw = 1.5f + sinf(t * 4) * 1.5f, wag = sinf(t * 9) * 2.5f;
-        for (i = 0; i < 3; i++)                         /* back frill */
-            hquad(h, -8, 8 - i * 7, -6, 3 - i * 7, -18 - w, 9 - i * 8, -18 - w, 9 - i * 8,
-                  0x00E86020u);
-        hline(h, -3, 9, -13, 19, 2.2f, 0x00F0D890u);    /* horns */
-        hline(h, -13, 19, -20, 20, 1.3f, 0x00F0D890u);
-        hline(h, 4, 10, -2, 20, 1.8f, 0x00F0D890u);
-        hdot(h, -1, 1, 11.0f, 0x00187860u);
-        hquad(h, 2, 9, 21, 2, 21, -3, 3, -4, 0x00187860u);      /* snout */
-        hdot(h, 19.5f, -0.5f, 3.2f, 0x00187860u);
-        hquad(h, -2, -5, 18, -5 - jaw, 15, -9 - jaw, 0, -10, 0x00105040u);
-        for (i = 0; i < 4; i++)                         /* teeth */
-            hquad(h, 6 + i * 3.6f, -3.6f, 9 + i * 3.6f, -3.7f, 7.5f + i * 3.6f, -7,
-                  7.5f + i * 3.6f, -7, 0x00FFFFFFu);
-        hline(h, 14, -6 - jaw, 24, -8 - jaw + wag, 1.3f, 0x00FF5070u);
-        hline(h, 24, -8 - jaw + wag, 28, -6 - jaw + wag, 0.8f, 0x00FF5070u);
-        hline(h, 24, -8 - jaw + wag, 28, -11 - jaw + wag, 0.8f, 0x00FF5070u);
-        hdot(h, 5, 4, 3.4f, 0x00FFC820u);
-        hline(h, 5.6f, 6, 5.6f, 2, 0.9f, 0x00181008u);
-        hline(h, 0, 8.5f, 10, 6, 1.6f, 0x00105040u);    /* brow */
-        hdot(h, 19.5f, 1, 0.9f, 0x00081810u);
+    case 10: {                                          /* Dami: a block head of his own */
+        static const char *const ART[8] = {
+            ".BB.BBB.",
+            "BBBBBBBB",
+            "OBbBBbBB",
+            "OFFFFFFB",
+            "OOGGGGGG",
+            "OOFGWGGW",
+            ".FFFFFFF",
+            ".FFFMMM.",
+        };
+        const float c = 3.1f;
+        int x, y;
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) {
+                char k = ART[y][x];
+                float a = -12.4f + x * c, b = 12.4f - y * c;
+                uint32_t col = k == 'B' ? 0x002868E8u : k == 'b' ? 0x0048A0FFu :
+                               k == 'O' ? 0x00FF8A20u : k == 'G' ? 0x00141C30u :
+                               k == 'W' ? 0x0060E8FFu : k == 'M' ? 0x00803028u : 0x00F0BC90u;
+                if (k != '.')
+                    hquad(h, a, b, a + c + 0.2f, b, a + c + 0.2f, b - c - 0.2f, a, b - c - 0.2f, col);
+            }
         break;
     }
-    case 12:                                            /* Crashito: the masked avenger */
-        hdot(h, 0, 0, 11.8f, 0x00188838u);
-        hline(h, -9, 6, 6, 11, 1.4f, 0x00FFD020u);      /* flame trim */
-        hquad(h, -2, 7, 12, 8, 10, -1, 1, 0, 0x00FFD020u);
-        hquad(h, -1, 5.5f, -10, 9, -6, 3, -1, 1, 0x00FFD020u);
-        hquad(h, 0.5f, 5.5f, 5.5f, 3.5f, 5, 0.5f, 1, 1.5f, 0x00FFFFFFu);
-        hquad(h, 7, 3.5f, 11.5f, 6, 10.5f, 1.5f, 7.5f, 0.5f, 0x00FFFFFFu);
-        hdot(h, 3.8f, 2.6f, 1.2f, 0x00101010u);
-        hdot(h, 9.2f, 2.8f, 1.2f, 0x00101010u);
-        hquad(h, 1, -3.5f, 11, -3, 9.5f, -7.5f, 3, -8, 0x00FFD020u);
-        hquad(h, 2.8f, -4.5f, 9.5f, -4.2f, 8.5f, -6.6f, 3.8f, -6.8f, 0x00502018u);
-        hline(h, 3.5f, -5, 9, -4.8f, 0.8f, 0x00FFFFFFu);
-        hline(h, -10, -3, -20 - w, -6 + sinf(t * 3) * 4, 1.8f, 0x00E02830u);   /* laces */
-        hline(h, -10, -5, -18 - w, -13 - sinf(t * 3) * 3, 1.5f, 0x00E02830u);
-        break;
     }
 }
 
