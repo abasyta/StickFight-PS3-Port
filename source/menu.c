@@ -160,6 +160,8 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
     int step = in->right - in->left, n;
     unsigned int sfx = 0;
     m->frame++;
+    m->room.pl[0].hat = m->hat[0];
+    m->room.pl[0].face = m->face[0];
     if (m->screen != SCREEN_ROOM) m->room.frame++;       /* the sky keeps moving */
 
     if (m->screen == SCREEN_GAME) {
@@ -189,6 +191,13 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
 
     switch (m->screen) {
     case SCREEN_LOBBY:
+        for (n = 0; n < m->fighters; n++) {
+            /* your own buttons dress you; player 1 also dresses the row he is on */
+            int who = n, own = n;
+            if (n == 0 && m->row >= L_P2 && m->row <= L_P4) who = m->row - L_P2 + 1;
+            if (in->hat[own])  { m->hat[who] = (m->hat[who] + 1) % NHATS;    sfx |= SFX_PICKUP; }
+            if (in->face[own]) { m->face[who] = (m->face[who] + 1) % NFACES; sfx |= SFX_PICKUP; }
+        }
         if (in->back) pop_out(m);
         else if (m->row == L_YOU && step) cycle(m, 0, step);
         else if (m->row == L_FIGHTERS && step)
@@ -200,6 +209,7 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
         }
         else if ((in->ok && m->row == L_READY) || in->start) {
             game_start(g, m->fighters, m->color);
+            for (n = 0; n < NPLAYERS; n++) { g->pl[n].hat = m->hat[n]; g->pl[n].face = m->face[n]; }
             m->screen = SCREEN_GAME;
         }
         break;
@@ -235,17 +245,6 @@ static void item(const Surface *s, const Menu *m, int row, int y, const char *la
         draw_disc(s, (float)(s->w / 2 + half), (float)(y + 4 * e), 6.0f * e, 0x00E8456Au);
     }
     draw_text(s, s->w / 2, y, px, label, sel ? 0x00FFFFFFu : 0x00C8CCE8u);
-}
-
-static void puppet(const Surface *s, float x, float y, float k, uint32_t c, float t)
-{
-    float w = sinf(t) * 6 * k;
-    draw_line(s, x, y - 34 * k, x + w * 0.4f, y - 68 * k, 4 * k, c);
-    draw_line(s, x, y - 34 * k, x - 16 * k, y, 4 * k, c);
-    draw_line(s, x, y - 34 * k, x + 16 * k, y, 4 * k, c);
-    draw_line(s, x + w * 0.4f, y - 62 * k, x - 24 * k, y - 46 * k + w, 3.5f * k, c);
-    draw_line(s, x + w * 0.4f, y - 62 * k, x + 24 * k, y - 46 * k - w, 3.5f * k, c);
-    draw_disc(s, x + w * 0.6f, y - 82 * k, 13 * k, c);
 }
 
 /* A box point, leaned over by the wobble around the middle of its foot. */
@@ -337,10 +336,13 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
         panel(s);
         draw_text(s, s->w / 2, s->h / 20, px * 2, "GET READY", 0x00FFD83Du);
         for (i = 0; i < m->fighters; i++) {
-            float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.16f;
-            draw_box(s, (int)(x - 60 * k), (int)(s->h * 0.40f), (int)(x + 60 * k),
-                     (int)(s->h * 0.40f + 8 * k), 0x00584878u);
-            puppet(s, x, s->h * 0.40f, k * 1.05f, game_colors[m->color[i]], m->frame * 0.08f + i);
+            float x = s->w / 2 + (i - (m->fighters - 1) * 0.5f) * s->w * 0.155f;
+            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.14f), (int)(x + 78 * k),
+                     (int)(s->h * 0.40f), 0x00241C40u);
+            draw_box(s, (int)(x - 78 * k), (int)(s->h * 0.40f), (int)(x + 78 * k),
+                     (int)(s->h * 0.40f + 8 * k), game_colors[m->color[i]]);
+            render_figure(s, x, s->h * 0.40f, k * 1.75f, game_colors[m->color[i]],
+                          m->hat[i], m->face[i], m->frame * 0.08f + i);
             {
                 char who[4] = { 'P', (char)('1' + i), 0, 0 };
                 draw_text(s, (int)x, (int)(s->h * 0.43f), px / 2 + 1,
@@ -363,7 +365,7 @@ void menu_render(const Surface *s, const Menu *m, const Game *g)
             }
             item(s, m, L_READY, y + h * 5 + px, "READY!");
             draw_text(s, s->w / 2, s->h * 93 / 100, px / 2,
-                      "LEFT/RIGHT: BOT OR HUMAN    CROSS: COLOR    START: FIGHT", 0x00B8B0D8u);
+                      "TRIANGLE: HAT    SQUARE: FACE    CROSS: COLOR    START: FIGHT", 0x00B8B0D8u);
         }
     } else if (m->screen == SCREEN_EXIT) {
         panel(s);

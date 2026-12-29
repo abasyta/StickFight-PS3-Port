@@ -103,7 +103,8 @@ static void copy_frame(u32 *dst, const u32 *src, int bytes)
 static float stick(unsigned int v)
 {
     float f = ((int)v - 128) / 127.0f;
-    if (f > -0.25f && f < 0.25f) return 0;
+    if (f > -0.2f && f < 0.2f) return 0;
+    f = f > 0 ? (f - 0.2f) / 0.75f : (f + 0.2f) / 0.75f;    /* from a crawl up */
     return f < -1 ? -1 : f > 1 ? 1 : f;
 }
 
@@ -148,6 +149,15 @@ static void read_menu(MenuInput *mi)
         int edge = now[i] && !prev[i];
         prev[i] = now[i];
         ((int *)mi)[i] = edge;
+    }
+    {   /* every controller dresses its own fighter in the lobby */
+        static int was[NPLAYERS][2];
+        for (i = 0; i < NPLAYERS; i++) {
+            int t = plugged[i] && pads[i].BTN_TRIANGLE, q = plugged[i] && pads[i].BTN_SQUARE;
+            mi->hat[i] = t && !was[i][0];
+            mi->face[i] = q && !was[i][1];
+            was[i][0] = t; was[i][1] = q;
+        }
     }
 }
 

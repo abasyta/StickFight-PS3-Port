@@ -11,7 +11,7 @@
 #define STEP_UP     22.0f   /* walk up bumps this high */
 #define AIR_RECOVER 18      /* frames of tumbling before you can act again */
 #define BODY_H      (100.0f * PS)
-#define GETUP_LEN   34
+#define GETUP_LEN   28
 
 static const struct { int a, b; float len; } BONES[] = {
     { P_HEAD,  P_CHEST,   12 }, { P_CHEST,   P_HIP,     34 },
@@ -391,10 +391,12 @@ static void new_round(Game *g)
     update_world(g);
     for (i = 0; i < NPLAYERS; i++) {
         Player *pl = &g->pl[i];
-        int score = pl->score, human = pl->human;
+        int score = pl->score, human = pl->human, hat = pl->hat, face = pl->face;
         memset(pl, 0, sizeof(*pl));
         pl->score = score;
         pl->human = human;
+        pl->hat = hat;
+        pl->face = face;
         pl->color = game_colors[g->color[i]];
         pl->x = SPAWN[g->stage][i][0];
         pl->y = SPAWN[g->stage][i][1];
@@ -689,6 +691,12 @@ static void limb(const Vec *root, Vec *mid, Vec *end, float bone,
     set(end, mid->x + sinf(a + fold) * f * bone, mid->y + cosf(a + fold) * bone);
 }
 
+/* Thigh swing: short upright steps when slow, long leaping ones when fast. */
+static float stride_of(float speed)
+{
+    return 0.42f + 0.40f * clampf((speed - 2.5f) / (RUN_SPEED - 2.5f), 0, 1);
+}
+
 static void pose_full(const Player *pl, Vec o[NPOINTS])
 {
     float x = pl->x, y = pl->y, d = (float)pl->dir;
@@ -725,12 +733,17 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
     } else {
         /* walk is the stride phase; legs scissor, the swinging knee folds */
         float ph = pl->walk, sq = clampf(pl->land_t / 8.0f, 0, 1);
-        float lean = go * run * 0.20f;
-        float sw = sinf(ph) * 0.78f * run, cw = cosf(ph);
-        float al = mixf(0.11f, sw, run) + sq * 0.45f;
-        float ar = mixf(-0.11f, -sw, run) - sq * 0.45f;
-        float fl = mixf(0.08f, 0.15f + 1.15f * clampf(cw, 0, 1), run) + sq * 0.9f;
-        float fr = mixf(0.08f, 0.15f + 1.15f * clampf(-cw, 0, 1), run) + sq * 0.9f;
+        float speed = fabsf(pl->vx);
+        float moving = clampf(speed / 1.2f, 0, 1);
+        float fast = clampf((speed - 2.5f) / (RUN_SPEED - 2.5f), 0, 1);
+        float lean = go * (0.04f * moving + 0.20f * fast);
+        float sw = sinf(ph) * stride_of(speed), cw = cosf(ph);
+        float lift = 0.60f + 0.70f * fast;
+        float al = mixf(0.11f, sw, moving) + sq * 0.45f;
+        float ar = mixf(-0.11f, -sw, moving) - sq * 0.45f;
+        float fl = mixf(0.08f, 0.08f + lift * clampf(cw, 0, 1), moving) + sq * 0.9f;
+        float fr = mixf(0.08f, 0.08f + lift * clampf(-cw, 0, 1), moving) + sq * 0.9f;
+        float reach = mixf(0.45f, 1.05f, fast), elbow = mixf(0.18f, 0.80f, fast);
         float low, sway = breath * 0.06f;
         set(&o[P_HIP], x, 0);
         limb(&o[P_HIP], &o[P_KNEE_L], &o[P_FOOT_L], 27, al, -fl, go);
@@ -744,11 +757,11 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
             o[P_CHEST].y - cosf(lean) * 12 + breath * 0.8f);
         /* loose arms, hanging a little clear of the body, swinging wide */
         limb(&o[P_CHEST], &o[P_ELBOW_L], &o[P_HAND_L], 22,
-             mixf(0.16f + sway, -sinf(ph) * 1.05f, run) + sq * 0.6f,
-             mixf(0.12f, 0.75f, run), go);
+             mixf(0.16f + sway, -sinf(ph) * reach, moving) + sq * 0.6f,
+             mixf(0.12f, elbow, moving), go);
         limb(&o[P_CHEST], &o[P_ELBOW_R], &o[P_HAND_R], 22,
-             mixf(-0.16f - sway, sinf(ph) * 1.05f, run) - sq * 0.6f,
-             mixf(-0.12f, 0.75f, run), go);
+             mixf(-0.16f - sway, sinf(ph) * reach, moving) - sq * 0.6f,
+             mixf(-0.12f, elbow, moving), go);
     }
 
     if (pl->grounded && pl->cheer) {                /* the victory wiggle */
@@ -828,7 +841,9 @@ static void pose_full(const Player *pl, Vec o[NPOINTS])
         set(&o[P_HAND_R],  o[P_CHEST].x + pl->ax * 42, o[P_CHEST].y + pl->ay * 42);
     } else if (pl->punch_t > 0) {                   /* a straight arm, thrown */
         int t = PUNCH_LEN - pl->punch_t;
-        float ext = t < 2 ? -0.6f : t < 6 ? 1.0f : (PUNCH_LEN - t) / (float)(PUNCH_LEN - 6);
+        float ext = t < 7 ? -0.55f * t / 7.0f :
+                    t < 12 ? -0.55f + 1.55f * (t - 6) / 6.0f :
+                    t < 17 ? 1.0f : (PUNCH_LEN - t) / (float)(PUNCH_LEN - 16);
         int elbow = pl->arm ? P_ELBOW_L : P_ELBOW_R;
         int hand  = pl->arm ? P_HAND_L  : P_HAND_R;
         for (k = P_HEAD; k <= P_CHEST; k++) o[k].x += pl->ax * 4 * ext;
@@ -867,6 +882,24 @@ static void keep_bones(Player *pl, float stiffness)
     }
 }
 
+static void hold_back(Player *pl, float limit)
+{
+    static const int up[] = { P_HEAD, P_CHEST, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R };
+    float dx = pl->p[P_CHEST].x - pl->p[P_HIP].x, dy = pl->p[P_CHEST].y - pl->p[P_HIP].y;
+    float a = atan2f(dx, -dy), turn, c, sn;
+    int k, n;
+    if (a > limit) turn = limit - a;
+    else if (a < -limit) turn = -limit - a;
+    else return;
+    c = cosf(turn); sn = sinf(turn);
+    for (k = 0; k < 6; k++)
+        for (n = 0; n < 2; n++) {
+            Vec *v = n ? &pl->old[up[k]] : &pl->p[up[k]];
+            float px = v->x - pl->p[P_HIP].x, py = v->y - pl->p[P_HIP].y;
+            set(v, pl->p[P_HIP].x + px * c - py * sn, pl->p[P_HIP].y + px * sn + py * c);
+        }
+}
+
 /* Standing bodies are still physical: joints chase the pose and overshoot. */
 static void animate_body(Player *pl, float root_dx, float root_dy)
 {
@@ -879,11 +912,11 @@ static void animate_body(Player *pl, float root_dx, float root_dy)
         pl->last_vx = pl->vx;
         pl->sway_v += -push * 0.030f - pl->sway * 0.030f;
         pl->sway_v *= 0.93f;
-        pl->sway = clampf(pl->sway + pl->sway_v, -0.85f, 0.85f);
+        pl->sway = clampf(pl->sway + pl->sway_v, -0.45f, 0.45f);
     }
     game_pose(pl, pose);
     if (pl->getup_t > 0)
-        strength = 0.18f + 0.82f * (1.0f - pl->getup_t / (float)GETUP_LEN);
+        strength = 0.35f + 0.65f * (1.0f - pl->getup_t / (float)GETUP_LEN);
 
     for (i = 0; i < NPOINTS; i++) {
         float vx, vy, k = MUSCLE[i] * strength;
@@ -908,6 +941,11 @@ static void animate_body(Player *pl, float root_dx, float root_dy)
     }
     keep_bones(pl, 0.7f);
     keep_bones(pl, 0.7f);
+    {
+        float up = pl->getup_t / (float)GETUP_LEN;
+        if (!pl->duck && pl->flip_t == 0)        /* a squat or somersault may */
+            hold_back(pl, 0.45f + 0.90f * up * up);
+    }
 }
 
 /* The weapon flies out of the hand and anyone may grab it. */
@@ -1050,7 +1088,7 @@ static void update_ragdoll(Game *g, Player *pl)
     pl->vx = clampf(pl->p[P_HIP].x - pl->old[P_HIP].x, -6, 6);
     pl->vy = 0;
     pl->getup_t = GETUP_LEN;                /* muscles come back gradually */
-    pl->sway = pl->vx < 0 ? 0.6f : -0.6f;   /* up on wobbly legs */
+    pl->sway = pl->vx < 0 ? 0.3f : -0.3f;   /* up on wobbly legs */
     pl->sway_v = 0;
     pl->dizzy_t = 80;                       /* and the head is still spinning */
 }
@@ -1166,7 +1204,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
     if (!in->jump && pl->prev_jump && pl->vy < -6)
         pl->vy *= 0.6f;                     /* short tap, short hop */
 
-    if (in->attack && !pl->prev_attack && pl->punch_t <= 4 && pl->weapon == W_NONE) {
+    if (in->attack && !pl->prev_attack && pl->punch_t <= 3 && pl->weapon == W_NONE) {
         pl->punch_t = PUNCH_LEN;
         pl->arm ^= 1;
         pl->has_hit = 0;
@@ -1291,7 +1329,8 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         }
         if (pl->teeter && !was) g->sfx |= SFX_JUMP;
     }
-    if (pl->grounded && fabsf(pl->vx) > 0.5f) pl->walk += 0.09f + fabsf(pl->vx) * 0.029f;
+    if (pl->grounded && fabsf(pl->vx) > 0.3f)      /* feet keep pace with the floor */
+        pl->walk += fminf(0.34f, fabsf(pl->vx) * 3.14159f / (108.0f * PS * sinf(stride_of(fabsf(pl->vx)))));
     else if (pl->grounded) pl->walk = 0;
 
     animate_body(pl, pl->x - ox, pl->y - oy);
@@ -1381,7 +1420,7 @@ static void check_punches(Game *g)
     for (i = 0; i < NPLAYERS; i++) {
         Player *a = &g->pl[i];
         int t = PUNCH_LEN - a->punch_t;
-        int punching = a->punch_t > 0 && t >= 2 && t <= 9;
+        int punching = a->punch_t > 0 && t >= 8 && t <= 16;
         float fx, fy;
         if (a->ragdoll || a->dead || a->has_hit || (!punching && a->dash_t == 0))
             continue;

@@ -600,6 +600,111 @@ static void tracer(const Surface *s, const Camera *c, const Bullet *b)
     world_line(s, c, b->x - ux * 14, b->y - uy * 14, b->x, b->y, wid * 0.55f, 0x00FFF4A0u);
 }
 
+/* Hats and faces, drawn in the head's own frame so they tumble with it.
+   a runs towards where the fighter faces, b up out of the crown. */
+typedef struct { const Surface *s; const Camera *c; float x, y, ux, uy, d; } Head;
+
+static Vec on_head(const Head *h, float a, float b)
+{
+    return to_screen(h->s, h->c, h->x - h->uy * h->d * a + h->ux * b,
+                     h->y + h->ux * h->d * a + h->uy * b);
+}
+
+static void hquad(const Head *h, float a0, float b0, float a1, float b1,
+                  float a2, float b2, float a3, float b3, uint32_t col)
+{
+    Vec v[4];
+    v[0] = on_head(h, a0, b0); v[1] = on_head(h, a1, b1);
+    v[2] = on_head(h, a2, b2); v[3] = on_head(h, a3, b3);
+    fill_quad(h->s, v, col);
+}
+
+static void hline(const Head *h, float a0, float b0, float a1, float b1, float r, uint32_t col)
+{
+    capsule(h->s, on_head(h, a0, b0), on_head(h, a1, b1), r * h->c->zoom, col);
+}
+
+static void hdot(const Head *h, float a, float b, float r, uint32_t col)
+{
+    Vec v = on_head(h, a, b);
+    disc(h->s, v.x, v.y, r * h->c->zoom, col);
+}
+
+static void wear(const Head *h, int hat, int face, float t)
+{
+    switch (face) {
+    case 1:                                             /* shades */
+        hline(h, -9, 2.5f, 10, 2.5f, 1.0f, 0x00101018u);
+        hquad(h, -1, 4, 5, 4, 4, -0.5f, 0, -0.5f, 0x00101018u);
+        hquad(h, 6, 4, 11.5f, 4, 10.5f, -0.5f, 7, -0.5f, 0x00101018u);
+        hline(h, 1, 3, 2.5f, 1, 0.7f, 0x00B8D8FFu);
+        break;
+    case 2:                                             /* round glasses */
+        hline(h, -9, 2, 2, 2, 0.8f, 0x00E8C050u);
+        hdot(h, 3, 1.5f, 4.0f, 0x00E8C050u); hdot(h, 3, 1.5f, 2.6f, 0x00C8ECFFu);
+        hdot(h, 9, 1.5f, 3.6f, 0x00E8C050u); hdot(h, 9, 1.5f, 2.3f, 0x00C8ECFFu);
+        break;
+    case 3:                                             /* bandit mask */
+        hquad(h, -9.5f, 1, 10, 0, 7, -7, -6, -7.5f, 0x00222230u);
+        hline(h, -9, 0, -16, -3 + sinf(t * 3) * 2, 1.6f, 0x00222230u);
+        hline(h, -9, -1, -14, -8 - sinf(t * 3) * 2, 1.4f, 0x00222230u);
+        break;
+    case 4:                                             /* a long red scarf */
+        hquad(h, -7.5f, -6, 7.5f, -6, 8.5f, -12.5f, -8.5f, -12.5f, 0x00D8283Cu);
+        hline(h, -6, -9, -20, -11 + sinf(t * 2.5f) * 4, 3.0f, 0x00D8283Cu);
+        hline(h, -20, -11 + sinf(t * 2.5f) * 4, -32, -13 + sinf(t * 2.5f + 1.6f) * 6,
+              2.4f, 0x00B01830u);
+        break;
+    case 5:                                             /* a fine moustache */
+        hline(h, 5, -3, 1, -5.5f, 1.8f, 0x003A2410u);
+        hline(h, 5, -3, 10.5f, -5.0f, 1.8f, 0x003A2410u);
+        break;
+    }
+    switch (hat) {
+    case 1:                                             /* cap */
+        hquad(h, -9.5f, 4, 9.5f, 4, 6, 12.5f, -6, 12.5f, 0x002868D8u);
+        hline(h, 6, 5, 16, 4, 1.8f, 0x001C4CA8u);
+        hdot(h, 0, 13, 1.8f, 0x00FFFFFFu);
+        break;
+    case 2:                                             /* top hat */
+        hquad(h, -7.5f, 8, 7.5f, 8, 8.5f, 25, -8.5f, 25, 0x0016161Eu);
+        hquad(h, -7.8f, 9, 7.8f, 9, 8.0f, 13, -8.0f, 13, 0x00C82838u);
+        hline(h, -13, 8, 13, 8, 2.0f, 0x0016161Eu);
+        hline(h, -5, 16, -5.5f, 22, 0.8f, 0x00505068u);
+        break;
+    case 3:                                             /* cowboy */
+        hquad(h, -8, 7, 8, 7, 6, 18, -6, 18, 0x009C6428u);
+        hline(h, -15, 8.5f, -8, 6.5f, 2.2f, 0x00B87C38u);
+        hline(h, -8, 6.5f, 8, 6.5f, 2.2f, 0x00B87C38u);
+        hline(h, 8, 6.5f, 15, 9, 2.2f, 0x00B87C38u);
+        hline(h, -7.5f, 9.5f, 7.5f, 9.5f, 1.2f, 0x005A3410u);
+        break;
+    case 4:                                             /* headphones */
+        hline(h, -8, 4, -5, 11, 1.6f, 0x00303040u);
+        hline(h, -5, 11, 3, 11.5f, 1.6f, 0x00303040u);
+        hline(h, 3, 11.5f, 7, 5, 1.6f, 0x00303040u);
+        hdot(h, -5, 0, 5.2f, 0x00303040u);
+        hdot(h, -5, 0, 2.8f, 0x0040E8D0u);
+        break;
+    case 5:                                             /* horns */
+        hquad(h, -8, 5, -3, 9, -12, 18, -12, 18, 0x00F0E8D0u);
+        hquad(h, 8, 5, 3, 9, 12, 18, 12, 18, 0x00F0E8D0u);
+        break;
+    case 6:                                             /* wizard */
+        hquad(h, -9, 6, 9, 6, -5, 29, -5, 29, 0x00582CB0u);
+        hline(h, -12, 6.5f, 12, 6.5f, 2.0f, 0x00482090u);
+        hdot(h, -1, 13, 1.8f, 0x00FFE05Au);
+        hdot(h, -4, 20, 1.2f, 0x00FFE05Au);
+        break;
+    case 7:                                             /* headband, tails flying */
+        hline(h, -9, 5, 9, 5, 2.2f, 0x00F0F2F8u);
+        hdot(h, 4, 5, 1.8f, 0x00E02838u);
+        hline(h, -9, 5, -18, 7 + sinf(t * 3) * 3, 1.6f, 0x00F0F2F8u);
+        hline(h, -9, 4, -17, -1 - sinf(t * 3) * 3, 1.4f, 0x00F0F2F8u);
+        break;
+    }
+}
+
 static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
                         int idx, int leader)
 {
@@ -623,6 +728,12 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
     for (i = 0; i < 10; i++)
         capsule(s, p[limb[i][0]], p[limb[i][1]], 3.7f * cam->zoom, body);
     disc(s, p[P_HEAD].x, p[P_HEAD].y, 9.6f * cam->zoom, body);
+    if (pl->hat || pl->face) {
+        float dx = w[P_HEAD].x - w[P_CHEST].x, dy = w[P_HEAD].y - w[P_CHEST].y;
+        float len = sqrtf(dx * dx + dy * dy) + 0.001f;
+        Head h = { s, cam, w[P_HEAD].x, w[P_HEAD].y - 3, dx / len, dy / len, (float)pl->dir };
+        wear(&h, pl->hat, pl->face, pl->anim + pl->x * 0.02f);
+    }
     if ((pl->ragdoll || pl->dizzy_t) && !pl->dead)  /* seeing stars */
         for (i = 0; i < 3; i++) {
             float a = pl->anim * 2.8f + pl->rag_t * 0.25f + i * 2.094f;
@@ -663,6 +774,7 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
     }
 
     head = w[P_HEAD];
+    if (pl->hat) head.y -= pl->hat == 2 || pl->hat == 6 ? 18 : 8;
     if (idx == leader) {                /* crown for whoever is ahead */
         int k;
         world_rect(s, cam, head.x - 8, head.y - 20, 16, 5, 0x00FFD83Du);
@@ -1565,6 +1677,24 @@ static void paint_night(const Surface *s, int floor_y)
 }
 
 /* The main menu: a quiet moonlit night, candles flickering. */
+/* One fighter standing at a screen point, for the lobby. */
+void render_figure(const Surface *s, float x, float y, float k, uint32_t color,
+                   int hat, int face, float t)
+{
+    Camera c = { 0, 0, k };
+    Player pl;
+    Vec zero = to_screen(s, &c, 0, 0);
+    int i;
+    memset(&pl, 0, sizeof(pl));
+    pl.x = (x - zero.x) / k;
+    pl.y = (y - zero.y) / k;
+    pl.dir = 1; pl.grounded = 1; pl.hp = 100;
+    pl.color = color; pl.hat = hat; pl.face = face; pl.anim = t;
+    game_pose(&pl, pl.p);
+    for (i = 0; i < SCARF; i++) pl.scarf[i] = pl.p[P_CHEST];
+    draw_player(s, &pl, &c, -1, -2);
+}
+
 void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player)
 {
     float t = (float)g->frame, k = s->h / 720.0f;

@@ -83,7 +83,7 @@ int main(int argc, char **argv)
     all_human();                                /* a hit disarms */
     teleport(2, -30, 300); teleport(3, 30, 300);
     g.pl[3].weapon = W_SHOTGUN; g.pl[3].ammo = 4;
-    in[2].ax = 1; in[2].attack = 1; run(8);
+    in[2].ax = 1; in[2].attack = 1; run(14);
     assert(g.pl[3].weapon == W_NONE && g.pl[3].ragdoll);
 
     all_human();                                /* shooting down breaks the floor */
@@ -113,7 +113,7 @@ int main(int argc, char **argv)
     teleport(2, -30, 120); teleport(3, 30, 120);
     g.pl[2].grounded = g.pl[3].grounded = 0;
     g.pl[2].vy = g.pl[3].vy = -6;
-    in[2].ax = 1; in[2].attack = 1; run(6); in[2].attack = 0;
+    in[2].ax = 1; in[2].attack = 1; run(14); in[2].attack = 0;
     assert(g.pl[3].ragdoll);
     run(30);
     assert(!g.pl[3].ragdoll);

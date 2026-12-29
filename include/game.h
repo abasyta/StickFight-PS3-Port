@@ -17,7 +17,9 @@
 #define MAX_SNAKES  14
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
-#define PUNCH_LEN   16
+#define PUNCH_LEN   28
+#define NHATS       8
+#define NFACES      6
 #define FLIP_LEN    22
 #define PS          0.75f           /* fighter size: small on a big stage */
 #define STAGE_ROOM  NSTAGES         /* the menu room, never in the rotation */
@@ -77,6 +79,7 @@ typedef struct {
     int prev_jump, prev_attack, prev_dash, prev_toss;
     int dash_t, dash_cd, on_block, on_crate;
     int wall_cd;                    /* pause between wall jumps */
+    int hat, face;                  /* what this fighter wears */
     float sway, sway_v, last_vx;    /* balance: lean of the upper body */
     int jumps;                      /* picks the next jump's shape */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */
