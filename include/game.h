@@ -10,7 +10,7 @@
 #define MAX_FUSES   12
 #define CRATE       56.0f          /* side of a wooden crate */
 #define MAX_DROPS   4
-#define MAX_BULLETS 48
+#define MAX_BULLETS 128
 #define MAX_PARTS   600
 #define MAX_SAWS    3
 #define SCARF       4
@@ -31,8 +31,10 @@ enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
        P_KNEE_L, P_FOOT_L, P_KNEE_R, P_FOOT_R };
 enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE,
        W_SWORD, W_SPEAR, W_HOLE, W_MINIGUN, W_SNIPER, W_LASER, W_BOUNCE, W_HAMMER,
-       W_BIGSNAKE, NWEAPONS };
-enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE };
+       W_BIGSNAKE, W_REVOLVER, W_M4, W_RIFLE, W_STICK, W_CLUSTER, W_FLAMER,
+       W_CANNON, W_PLASMA, W_SWARM, NWEAPONS };
+enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME };
+#define IS_LOB(k) ((k) == B_GRENADE || (k) == B_SNAKE || (k) == B_HOLE || (k) == B_BIGSNAKE)
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
        STAGE_TOWERS, STAGE_PIT, STAGE_ARENA, STAGE_CRUSHERS, STAGE_FACTORY, STAGE_RAIN,
        STAGE_LAVA, STAGE_DESERT, STAGE_CAVE, STAGE_SHIP, STAGE_SHROOM, NSTAGES };
@@ -81,6 +83,7 @@ typedef struct {
     int dash_t, dash_cd, on_block, on_crate;
     int wall_cd;                    /* pause between wall jumps */
     int hat, face;                  /* what this fighter wears */
+    float recoil, climb;            /* heavy fire: lost footing, muzzle rise */
     float sway, sway_v, last_vx;    /* balance: lean of the upper body */
     int jumps;                      /* picks the next jump's shape */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */

@@ -341,7 +341,7 @@ int main(int argc, char **argv)
     for (k = W_MINIGUN; k < NWEAPONS; k++) {    /* every new weapon hurts */
         all_human();
         g.drop_timer = 1000000;
-        teleport(2, -100, 300); teleport(3, k == W_HAMMER ? -40 : 110, 300);
+        teleport(2, -100, 300); teleport(3, k == W_HAMMER || k == W_STICK ? -40 : 110, 300);
         g.pl[2].weapon = k; g.pl[2].ammo = 3;
         in[2].ax = 1; in[2].ay = k == W_BIGSNAKE ? -0.1f : 0; in[2].attack = 1;
         run(k == W_BIGSNAKE ? 2 : 6); in[2].attack = 0; run(240);

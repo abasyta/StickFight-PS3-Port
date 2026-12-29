@@ -95,7 +95,8 @@ void bot_think(Game *g, int me, Input *out)
     if (dx > 45) out->move = 1;
     else if (dx < -45) out->move = -1;
     if (enemy >= 0 && p->weapon != W_NONE && p->weapon != W_SWORD && p->weapon != W_HAMMER &&
-        p->weapon != W_SPEAR && fabsf(dy) < 140) {      /* shooters hang back */
+        p->weapon != W_SPEAR && p->weapon != W_STICK && p->weapon != W_FLAMER &&
+        fabsf(dy) < 140) {      /* shooters hang back */
         if (fabsf(dx) < 150) out->move = dx > 0 ? -1.0f : 1.0f;
         else if (fabsf(dx) < 380) out->move = 0;
     }
@@ -197,8 +198,10 @@ void bot_think(Game *g, int me, Input *out)
         float ex = dx, ey = g->pl[enemy].p[P_CHEST].y - (p->y - 80 * PS);
         float dist = sqrtf(ex * ex + ey * ey) + 0.01f;
         float want = atan2f(ey, ex), turn;
-        int melee = p->weapon == W_SWORD || p->weapon == W_HAMMER || p->weapon == W_SPEAR;
-        int autom = p->weapon == W_SMG || p->weapon == W_MINIGUN;
+        int melee = p->weapon == W_SWORD || p->weapon == W_HAMMER || p->weapon == W_SPEAR ||
+                    p->weapon == W_STICK;
+        int autom = p->weapon == W_SMG || p->weapon == W_MINIGUN || p->weapon == W_M4 ||
+                    p->weapon == W_FLAMER || p->weapon == W_PLASMA;
 
         turn = want + g->mind[me].miss - g->mind[me].aim;
         while (turn > 3.14159f) turn -= 6.28318f;

@@ -539,6 +539,104 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
         { INK, 4, { -6,4, 2,4, -2,18, -10,16 } },
         { SHINE, 4, { -12,-13, 22,-13, 22,-11.4, -12,-11.4 } },
     };
+    static const Shape REVOLVER[] = {
+        { INK, 6, { -6,-13, 2,-15, 16,-15, 16,-3, -2,-2, -8,-7 } },
+        { INK, 4, { 16,-13, 36,-13, 36,-8, 16,-8 } },
+        { INK, 4, { 16,-8, 30,-8, 30,-5, 16,-5 } },
+        { INK, 4, { 32,-16, 35,-16, 35,-13, 32,-13 } },
+        { INK, 6, { -7,-6, 3,-3, 0,6, -5,14, -13,13, -11,3 } },
+        { INK, 3, { -8,-14, -3,-18, -1,-14 } },
+        { INK, 9, { 2,-3, 13,-3, 12,4, 6,6, 2,3, 5,3, 9,2, 10,0, 2,0 } },
+        { SHINE, 4, { 2,-12.5, 14,-12.5, 14,-11, 2,-11 } },
+        { SHINE, 4, { 2,-8, 14,-8, 14,-6.5, 2,-6.5 } },
+    };
+    static const Shape M4[] = {
+        { INK, 8, { -42,-11, -26,-12, -25,-9, -14,-10, -14,-4, -28,-3, -38,4, -42,3 } },
+        { INK, 4, { -15,-14, 20,-14, 20,-3, -15,-3 } },
+        { INK, 4, { -10,-21, 12,-21, 12,-18, -10,-18 } },
+        { INK, 4, { -8,-19, -4,-19, -4,-13, -8,-13 } },
+        { INK, 4, { 6,-19, 10,-19, 10,-13, 6,-13 } },
+        { INK, 4, { 20,-13, 46,-13, 46,-4, 20,-4 } },
+        { INK, 4, { 46,-10, 64,-10, 64,-7, 46,-7 } },
+        { INK, 4, { 44,-12, 48,-20, 52,-20, 52,-9 } },
+        { INK, 4, { 62,-11.5, 68,-11.5, 68,-5.5, 62,-5.5 } },
+        { INK, 4, { 5,-4, 15,-4, 18,16, 9,18 } },
+        { INK, 4, { -10,-4, -2,-4, -7,12, -15,10 } },
+        { SHINE, 4, { 24,-11, 27,-11, 27,-6, 24,-6 } },
+        { SHINE, 4, { 30,-11, 33,-11, 33,-6, 30,-6 } },
+        { SHINE, 4, { 36,-11, 39,-11, 39,-6, 36,-6 } },
+        { SHINE, 4, { -12,-11, 16,-11, 16,-9.6, -12,-9.6 } },
+    };
+    static const Shape RIFLE[] = {
+        { INK, 10, { -46,-4, -28,-9, -12,-10, 8,-11, 8,-4, -8,-3, -14,1, -22,0, -43,10, -47,8 } },
+        { INK, 4, { 6,-11, 44,-11, 44,-3, 6,-3 } },
+        { INK, 4, { 44,-10, 76,-10, 76,-7, 44,-7 } },
+        { INK, 4, { 70,-14, 73,-14, 73,-9, 70,-9 } },
+        { INK, 4, { -4,-16, 6,-16, 6,-11, -4,-11 } },
+        { INK, 4, { 1,-19, 4,-19, 4,-14, 1,-14 } },
+        { INK, 4, { 24,-12.5, 28,-12.5, 28,-2, 24,-2 } },
+        { INK, 4, { 40,-12, 43,-12, 43,-2, 40,-2 } },
+        { INK, 8, { -4,-4, 7,-4, 6,3, 0,4, 0,2, 4,1, 5,-1, -4,-1 } },
+        { SHINE, 4, { 10,-6, 42,-6, 42,-4.8, 10,-4.8 } },
+        { SHINE, 4, { -30,-5, -12,-5, -12,-3.8, -30,-3.8 } },
+    };
+    static const Shape STICK[] = {
+        { INK, 4, { -34,-3, 74,-3, 74,3, -34,3 } },
+        { SHINE, 4, { -30,-1.6, 20,-1.6, 20,-0.4, -30,-0.4 } },
+    };
+    static const Shape CLUSTER[] = {
+        { INK, 8, { -52,-22, -44,-22, -40,-19, 42,-19, 42,-4, -40,-4, -44,-1, -52,-1 } },
+        { INK, 4, { 40,-22, 48,-22, 48,-1, 40,-1 } },
+        { 0x00B8E838u, 6, { 48,-18, 55,-18, 58,-14, 58,-9, 55,-5, 48,-5 } },
+        { 0x00F0F2F8u, 4, { 26,-19, 32,-30, 40,-30, 35,-19 } },
+        { 0x00F0F2F8u, 4, { 26,-4, 32,7, 40,7, 35,-4 } },
+        { INK, 4, { -8,-5, 0,-5, -4,11, -12,9 } },
+        { INK, 4, { 14,-5, 21,-5, 18,9, 12,8 } },
+        { SHINE, 4, { -34,-16, 36,-16, 36,-14.6, -34,-14.6 } },
+    };
+    static const Shape FLAMER[] = {
+        { INK, 7, { -42,-6, -20,-12, -10,-12, -10,-2, -22,0, -38,8, -43,5 } },
+        { INK, 4, { -12,-14, 22,-14, 22,-2, -12,-2 } },
+        { INK, 10, { 22,-13, 40,-17, 54,-19, 58,-16, 46,-12, 46,-10, 58,-7, 52,-3, 38,-5, 22,-5 } },
+        { INK, 4, { -6,-2, 2,-2, -2,13, -10,11 } },
+        { INK, 4, { 10,-2, 17,-2, 20,8, 13,11 } },
+        { INK, 4, { -6,-19, 14,-19, 14,-14, -6,-14 } },
+        { 0x00FF9020u, 4, { 40,-13, 48,-13, 48,-9, 40,-9 } },
+        { SHINE, 4, { -8,-11, 19,-11, 19,-9.6, -8,-9.6 } },
+    };
+    static const Shape CANNON[] = {
+        { INK, 8, { -30,-24, -22,-29, 14,-29, 20,-22, 20,10, 12,16, -22,16, -30,9 } },
+        { INK, 4, { 20,-19, 78,-19, 78,3, 20,3 } },
+        { INK, 4, { 76,-22, 86,-22, 86,6, 76,6 } },
+        { INK, 4, { -16,-37, 8,-37, 8,-29, -16,-29 } },
+        { INK, 4, { -12,-40, -6,-40, -6,-35, -12,-35 } },
+        { INK, 4, { -22,14, -12,14, -16,28, -26,26 } },
+        { SHINE, 4, { -22,-22, 12,-22, 12,-20, -22,-20 } },
+        { SHINE, 4, { 26,-15, 72,-15, 72,-13, 26,-13 } },
+    };
+    static const Shape PLASMA[] = {
+        { INK, 16, { -30,-14, -14,-19, 18,-19, 22,-14, 34,-14, 34,-18, 42,-18, 42,-2, 34,-2, 34,-6, 22,-6, 20,4, -2,5, -8,-1, -18,-2, -30,3 } },
+        { INK, 4, { -12,-24, 10,-24, 10,-18, -12,-18 } },
+        { INK, 4, { -12,-2, -4,-2, -9,13, -17,11 } },
+        { 0x00E8F8FFu, 4, { 2,-11, 14,-11, 14,1, 2,1 } },
+        { 0x0070D8FFu, 4, { 4,-9, 12,-9, 12,-1, 4,-1 } },
+        { SHINE, 4, { -26,-11, -10,-11, -10,-9.4, -26,-9.4 } },
+    };
+    static const Shape SWARM[] = {
+        { INK, 6, { -12,-11, -4,-13, 6,-13, 6,-1, -4,1, -12,-2 } },
+        { INK, 6, { 6,-24, 44,-27, 46,-25, 46,9, 44,11, 6,8 } },
+        { INK, 4, { -8,-2, 1,-1, -3,15, -12,13 } },
+        { INK, 4, { 9,8, 17,8, 15,17, 8,16 } },
+        { 0x00F4F8FFu, 4, { 12.6,-19, 15,-21.4, 17.4,-19, 15,-16.6 } },
+        { 0x00F4F8FFu, 4, { 22.6,-19, 25,-21.4, 27.4,-19, 25,-16.6 } },
+        { 0x00F4F8FFu, 4, { 32.6,-19, 35,-21.4, 37.4,-19, 35,-16.6 } },
+        { 0x00F4F8FFu, 4, { 12.6,-9, 15,-11.4, 17.4,-9, 15,-6.6 } },
+        { 0x00F4F8FFu, 4, { 22.6,-9, 25,-11.4, 27.4,-9, 25,-6.6 } },
+        { 0x00F4F8FFu, 4, { 32.6,-9, 35,-11.4, 37.4,-9, 35,-6.6 } },
+        { 0x00F4F8FFu, 4, { 12.6,1, 15,-1.4, 17.4,1, 15,3.4 } },
+        { 0x00F4F8FFu, 4, { 22.6,1, 25,-1.4, 27.4,1, 25,3.4 } },
+        { 0x00F4F8FFu, 4, { 32.6,1, 35,-1.4, 37.4,1, 35,3.4 } },
+    };
     float nx = -ay, ny = ax;
     int i;
     if (ax < 0) { nx = -nx; ny = -ny; }
@@ -556,6 +654,15 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
     case W_SWORD: GUN(SWORD); break;
     case W_SPEAR: GUN(SPEAR); break;
     case W_HAMMER: GUN(HAMMER); break;
+    case W_REVOLVER: GUN(REVOLVER); break;
+    case W_M4: GUN(M4); break;
+    case W_RIFLE: GUN(RIFLE); break;
+    case W_STICK: GUN(STICK); break;
+    case W_CLUSTER: GUN(CLUSTER); break;
+    case W_FLAMER: GUN(FLAMER); break;
+    case W_CANNON: GUN(CANNON); break;
+    case W_PLASMA: GUN(PLASMA); break;
+    case W_SWARM: GUN(SWARM); break;
     case W_BIGSNAKE:
         GUN(CRATEGUN);
         world_disc(s, c, x + ax * 36 + nx * -7, y + ay * 36 + ny * -7, 8.0f, 0x009BD24Au);
@@ -596,15 +703,19 @@ static void muzzle_flash(const Surface *s, const Camera *c, const Player *pl,
 {
     int w = pl->weapon;
     float len = (w == W_PISTOL ? 34 : w == W_SMG ? 61 : w == W_SNIPER ? 82 :
-                 w == W_SHOTGUN ? 66 : w == W_MINIGUN ? 69 : w == W_LASER ? 45 : 56) * PS;
+                 w == W_SHOTGUN ? 66 : w == W_MINIGUN ? 69 : w == W_LASER ? 45 :
+                 w == W_REVOLVER ? 36 : w == W_M4 ? 68 : w == W_RIFLE ? 76 :
+                 w == W_CANNON ? 86 : w == W_SWARM ? 46 : 56) * PS;
     float nx = -ay, ny = ax, k, mx, my;
     Vec v[4], o;
     int i;
-    if (w != W_PISTOL && w != W_SMG && w != W_SNIPER && w != W_MINIGUN && w != W_SHOTGUN)
+    if (w != W_PISTOL && w != W_SMG && w != W_SNIPER && w != W_MINIGUN && w != W_SHOTGUN &&
+        w != W_REVOLVER && w != W_M4 && w != W_RIFLE && w != W_CANNON && w != W_SWARM)
         return;
     if (ax < 0) { nx = -nx; ny = -ny; }
     mx = gx + ax * len - nx * 4; my = gy + ay * len - ny * 4;
-    k = (w == W_SNIPER || w == W_SHOTGUN ? 1.5f : w == W_PISTOL ? 0.85f : 1.1f) *
+    k = (w == W_CANNON ? 2.6f : w == W_SNIPER || w == W_SHOTGUN || w == W_RIFLE ? 1.5f :
+         w == W_PISTOL ? 0.85f : 1.1f) *
         (0.8f + 0.1f * pl->flash_t);
     o = to_screen(s, c, mx + ax * 12 * k, my + ay * 12 * k);
     soft_disc(s, o.x, o.y, 30 * k * c->zoom, 0x00FF8A10u, 70, 1);
@@ -909,7 +1020,7 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
         small.y = gy - (gy - cam->y) / PS;
         float ax = pl->ax, ay = pl->ay;
         if (pl->punch_t > 0 && (pl->weapon == W_SWORD || pl->weapon == W_SPEAR ||
-                               pl->weapon == W_HAMMER)) {
+                               pl->weapon == W_HAMMER || pl->weapon == W_STICK)) {
             float t = (float)(PUNCH_LEN - pl->punch_t) / PUNCH_LEN;
             if (pl->weapon == W_SPEAR) {            /* jab */
                 gx += ax * sinf(t * 3.14159f) * 28;
@@ -2110,6 +2221,15 @@ void render_game(const Surface *s, const Game *g)
     for (i = 0; i < MAX_BULLETS; i++) {
         const Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
+        if (b->kind == B_FLAME) {           /* young flame is bright, old is smoke-red */
+            int age = 18 - b->life;
+            float r = (7.0f + age * 1.3f) * PS;
+            if ((i & 1) == 0)
+                glow(s, cam, b->x, b->y, r * 1.8f, 0x00FF5010u, 120);
+            world_disc(s, cam, b->x, b->y, r * 0.8f,
+                       age < 5 ? 0x00FFE060u : age < 10 ? 0x00FF9020u : 0x00D84010u);
+            continue;
+        }
         if (b->kind == B_GRENADE) {
             world_disc(s, cam, b->x, b->y, 8.0f, 0x00556B45u);
             if ((b->life / 6) & 1) glow(s, cam, b->x, b->y, 18, 0x00FF4030u, 220);

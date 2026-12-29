@@ -334,7 +334,8 @@ static void build_stage(Game *g)
     }
 }
 
-static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1, 60, 3, 3, 8, 8, 1 };
+static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1, 60, 3, 3, 8, 8, 1,
+                                    6, 28, 5, 12, 3, 70, 2, 24, 6 };
 
 /* Where the four start: x, and a height to look for ground from. */
 static const float SPAWN[NSTAGES][NPLAYERS][2] = {
@@ -1153,7 +1154,7 @@ static void update_walking(Game *g, Player *pl, const Input *in)
         pl->vx += (in->move * (pl->duck ? RUN_SPEED * 0.3f :
                                pl->dizzy_t ? RUN_SPEED * 0.55f : RUN_SPEED) - pl->vx) *
                   (pl->duck && fabsf(pl->vx) > 4 ? 0.04f :
-                   g->stage == STAGE_ICE ? 0.06f : 0.17f);    /* heavy, slides */
+                   g->stage == STAGE_ICE ? 0.06f : 0.17f) * (1.0f - 0.85f * pl->recoil);    /* heavy, slides */
     else if (in->move != 0 && in->move * pl->vx < RUN_SPEED)
         pl->vx += in->move * 0.8f;
     else
@@ -1174,6 +1175,15 @@ static void update_walking(Game *g, Player *pl, const Input *in)
     if (pl->duck && pl->grounded && pl->ay > 0.3f) {   /* crouch fire goes forward */
         pl->ax = (float)pl->dir;
         pl->ay = 0;
+    }
+
+    pl->recoil *= 0.93f;
+    pl->climb *= 0.90f;
+    if (pl->climb > 0.002f) {               /* lean on the stick to hold it down */
+        float a = pl->ax < 0 ? pl->climb : -pl->climb, ca = cosf(a), sa = sinf(a);
+        float ax = pl->ax * ca - pl->ay * sa;
+        pl->ay = pl->ax * sa + pl->ay * ca;
+        pl->ax = ax;
     }
 
     if (pl->grounded) { pl->coyote = 6; pl->air_punched = 0; }
@@ -1563,7 +1573,8 @@ static void laser_shot(Game *g, int who, float x, float y)
 
 static float kick_shake(int weapon)
 {
-    return weapon == W_SHOTGUN || weapon == W_SNIPER ? 11.0f :
+    return weapon == W_CANNON ? 16.0f : weapon == W_SWARM || weapon == W_CLUSTER ? 11.0f :
+           weapon == W_SHOTGUN || weapon == W_SNIPER ? 11.0f :
            weapon == W_ROCKET || weapon == W_LASER ? 9.0f :
            weapon == W_SMG || weapon == W_MINIGUN ? 3.0f : 5.0f;
 }
@@ -1572,61 +1583,96 @@ static void fire(Game *g, int who)
 {
     Player *pl = &g->pl[who];
     int w = pl->weapon;
-    int rocket = w == W_ROCKET;
-    int shots = w == W_SHOTGUN ? 6 : 1, i, k;
+    int rocket = w == W_ROCKET || w == W_CLUSTER || w == W_CANNON;
+    int shots = w == W_SHOTGUN ? 6 : w == W_SWARM ? 11 : w == W_CLUSTER ? 3 : w == W_FLAMER ? 4 : 1;
+    int i, k;
     float h = (pl->duck && pl->grounded ? 42.0f : 80.0f) * PS;
     float sx = pl->x + pl->ax * 30 * PS, sy = pl->y - h + pl->ay * 30 * PS;
     float mx = pl->x + pl->ax * 62 * PS, my = pl->y - h - 2 + pl->ay * 62 * PS;
-    float speed = rocket ? 13.0f : w == W_GRENADE || w == W_HOLE ? 14.0f :
+    float speed = w == W_CANNON ? 17.0f : rocket ? 13.0f : w == W_FLAMER ? 12.0f :
+                  w == W_RIFLE ? 38.0f : w == W_PLASMA ? 20.0f : w == W_GRENADE || w == W_HOLE ? 14.0f :
                   w == W_SNAKE || w == W_BIGSNAKE ? 12.0f : w == W_SNIPER ? 46.0f :
                   w == W_BOUNCE ? 17.0f : 26.0f;
 
-    if (w == W_SWORD || w == W_SPEAR || w == W_HAMMER) { melee(g, who); return; }
+    if (w == W_SWORD || w == W_SPEAR || w == W_HAMMER || w == W_STICK) { melee(g, who); return; }
 
     if (w == W_LASER) laser_shot(g, who, sx, sy);
     for (k = 0; k < shots && w != W_LASER; k++) {
-        float spread = shots > 1 ? (k - 2.5f) * 1.7f :
-                       w == W_SNIPER ? 0 :
+        float spread = w == W_SHOTGUN ? (k - 2.5f) * 1.7f :
+                       w == W_SWARM ? (k - 5) * 1.5f :
+                       w == W_CLUSTER ? k * (pl->ax < 0 ? 2.4f : -2.4f) :  /* fan upwards */
+                       w == W_FLAMER ? (game_rand(g, 21) - 10) * 0.28f :
+                       w == W_M4 ? (game_rand(g, 11) - 5) * 0.16f :
+                       w == W_SNIPER || w == W_RIFLE ? 0 :
                        (game_rand(g, 11) - 5) * (w == W_SMG ? 0.3f : w == W_MINIGUN ? 0.42f : 0.12f);
         for (i = 0; i < MAX_BULLETS; i++) {
             Bullet *b = &g->bullet[i];
             if (b->life > 0) continue;
             b->x = sx; b->y = sy;
+            if (w == W_FLAMER) {    /* one unbroken tongue of fire */
+                b->x += pl->ax * (30.0f + k * 9);
+                b->y += pl->ay * (30.0f + k * 9);
+            }
             b->vx = pl->ax * speed - pl->ay * spread;
             b->vy = pl->ay * speed + pl->ax * spread;
-            b->life = shots > 1 ? 16 : w == W_BOUNCE ? 150 : 70;
-            b->dmg = shots > 1 ? 13 : w == W_SMG ? 9 : w == W_PISTOL ? 27 :
+            b->life = w == W_SHOTGUN ? 16 : w == W_SWARM ? 24 : w == W_FLAMER ? 18 :
+                      w == W_BOUNCE ? 150 : 70;
+            b->dmg = w == W_SHOTGUN ? 13 : w == W_SWARM ? 9 : w == W_FLAMER ? 1 :
+                     w == W_REVOLVER ? 42 : w == W_M4 ? 9 : w == W_RIFLE ? 58 : w == W_PLASMA ? 15 : w == W_SMG ? 9 : w == W_PISTOL ? 27 :
                      w == W_MINIGUN ? 7 : w == W_SNIPER ? 85 : w == W_BOUNCE ? 24 : 0;
             b->kind = rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
                       w == W_SNAKE ? B_SNAKE : w == W_HOLE ? B_HOLE :
-                      w == W_BOUNCE ? B_BOUNCE : w == W_BIGSNAKE ? B_BIGSNAKE : B_LEAD;
-            if (b->kind >= B_GRENADE && b->kind != B_BOUNCE) b->vy -= 4.0f;  /* lob */
+                      w == W_BOUNCE ? B_BOUNCE : w == W_BIGSNAKE ? B_BIGSNAKE :
+                      w == W_FLAMER ? B_FLAME : B_LEAD;
+            if (IS_LOB(b->kind)) b->vy -= 4.0f;
             b->owner = who;
             break;
         }
     }
-    if (w == W_PISTOL || w == W_SMG || w == W_MINIGUN || w == W_SHOTGUN || w == W_SNIPER)
+    if (w == W_PISTOL || w == W_SMG || w == W_MINIGUN || w == W_SHOTGUN || w == W_SNIPER ||
+        w == W_REVOLVER || w == W_M4 || w == W_RIFLE || w == W_CANNON || w == W_SWARM)
         pl->flash_t = w == W_SNIPER ? 7 : 4;
-    emit(g, FX_SPARK, mx, my, 0x00FFB830u, w == W_MINIGUN || w == W_SMG ? 2 : 5, 12.0f, 2.5f, 10);
+    if (w != W_FLAMER)
+        emit(g, FX_SPARK, mx, my, w == W_PLASMA ? 0x0080F0FFu : 0x00FFB830u,
+             w == W_MINIGUN || w == W_SMG || w == W_M4 ? 2 : 5, 12.0f, 2.5f, 10);
     if (rocket || w == W_GRENADE || w == W_SNIPER || w == W_SHOTGUN)
         emit(g, FX_SMOKE, mx, my, 0x008890A8u, rocket ? 6 : 3, 2.0f, 11.0f, 30);
     emit(g, FX_SQUARE, pl->x, pl->y - 80, 0x00D9A441u, 1, 5.0f, 3.0f, 40);  /* casing */
-    g->sfx |= w == W_SHOTGUN || rocket ? SFX_SHOTGUN :
+    g->sfx |= w == W_REVOLVER || w == W_RIFLE ? SFX_SNIPER : w == W_M4 ? SFX_SMG :
+              w == W_SWARM ? SFX_SHOTGUN : w == W_PLASMA ? SFX_LASER : w == W_FLAMER ? SFX_HISS :
+              w == W_SHOTGUN || rocket ? SFX_SHOTGUN :
               w == W_SMG || w == W_MINIGUN || w == W_PISTOL ? SFX_SMG : w == W_SNIPER ? SFX_SNIPER :
               w == W_LASER || w == W_BOUNCE ? SFX_LASER :
               w == W_SNAKE || w == W_BIGSNAKE ? SFX_HISS : SFX_SHOT;
     {   /* recoil you can ride: shoot downward to fly */
-        float kick = w == W_SHOTGUN ? 13.0f : rocket ? 9.0f : w == W_SMG ? 1.8f :
-                     w == W_PISTOL ? 4.0f : w == W_SNIPER ? 12.0f : w == W_MINIGUN ? 1.5f :
+        float kick = w == W_CANNON ? 24.0f : w == W_SWARM ? 17.0f : w == W_CLUSTER ? 15.0f :
+                     w == W_REVOLVER ? 8.0f : w == W_RIFLE ? 9.0f : w == W_M4 ? 2.3f :
+                     w == W_FLAMER ? 0.8f : w == W_PLASMA ? 2.6f : w == W_SHOTGUN ? 13.0f : rocket ? 9.0f : w == W_SMG ? 1.8f :
+                     w == W_PISTOL ? 4.0f : w == W_SNIPER ? 12.0f : w == W_MINIGUN ? 1.4f :
                      w == W_LASER ? 7.0f : 1.0f;
         pl->vx -= pl->ax * kick;
         pl->vy -= pl->ay * kick + (kick > 5 ? 2.0f : 0.0f);
+        {   /* the heavy ones fight back: feet leave the floor, the barrel climbs */
+            float heat = w == W_MINIGUN ? 0.16f : w == W_SMG || w == W_M4 ? 0.10f :
+                         w == W_FLAMER || w == W_PLASMA ? 0.06f : kick * 0.05f;
+            pl->recoil = fminf(1.0f, pl->recoil + heat);
+            pl->climb = fminf(0.55f, pl->climb + (w == W_MINIGUN ? 0.045f :
+                              w == W_SMG || w == W_M4 ? 0.030f : kick * 0.012f));
+            if (w == W_MINIGUN && pl->recoil > 0.6f) {          /* and up you go */
+                pl->vy -= 3.2f * pl->recoil;
+                pl->grounded = 0;
+            }
+            if (pl->vy < -2.5f) pl->grounded = 0;
+            pl->sway_v -= pl->ax * kick * 0.008f;
+        }
         pl->old[P_HAND_R].x += pl->ax * kick;
         pl->old[P_HAND_R].y += pl->ay * kick + 6;
         pl->old[P_CHEST].x += pl->ax * kick * 0.7f;
         pl->old[P_HEAD].x += pl->ax * kick * 0.7f;
     }
-    pl->cooldown = w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
+    pl->cooldown = w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
+                   w == W_REVOLVER ? 24 : w == W_M4 ? 6 : w == W_RIFLE ? 40 : w == W_FLAMER ? 3 :
+                   w == W_PLASMA ? 8 : w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
                    w == W_PISTOL ? 14 : w == W_MINIGUN ? 3 : w == W_SNIPER ? 48 :
                    w == W_LASER ? 40 : w == W_BOUNCE ? 16 : 34;
     if (g->shake < (kick_shake(pl->weapon))) g->shake = kick_shake(pl->weapon);
@@ -1760,11 +1806,12 @@ static void melee(Game *g, int who)
 {
     Player *a = &g->pl[who];
     int spear = a->weapon == W_SPEAR, maul = a->weapon == W_HAMMER, i, j, k;
-    float reach = spear ? 108.0f : 80.0f, y0 = a->y - 80 * PS;
+    int stick = a->weapon == W_STICK;
+    float reach = spear ? 108.0f : stick ? 96.0f : 80.0f, y0 = a->y - 80 * PS;
     int hit[NPLAYERS] = { 0 };
 
     a->punch_t = PUNCH_LEN;
-    a->cooldown = spear ? 30 : maul ? 40 : 22;
+    a->cooldown = spear ? 30 : maul ? 40 : stick ? 18 : 22;
     g->sfx |= SFX_JUMP;
     if (spear) a->vx += a->ax * 7.0f;
     for (k = 1; k <= 5; k++) {
@@ -1775,7 +1822,8 @@ static void melee(Game *g, int who)
                 impact(g, x, y, g->pl[j].color);
                 g->freeze = 4;
                 if (maul) g->shake = 16;
-                damage(g, j, spear ? 42 : maul ? 55 : 34, a->ax * (maul ? 30.0f : 17.0f),
+                damage(g, j, spear ? 42 : maul ? 55 : stick ? 20 : 34,
+                       a->ax * (maul ? 30.0f : stick ? 24.0f : 17.0f),
                        a->ay * 14.0f - (maul ? 15.0f : 7.0f));
             }
         for (i = 0; i < g->nblocks; i++) {
@@ -2031,7 +2079,7 @@ static void update_bullets(Game *g)
         Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
         b->life--;
-        if (b->kind >= B_GRENADE && b->kind != B_BOUNCE) {
+        if (IS_LOB(b->kind)) {
             update_lob(g, b);
             continue;
         }
@@ -2049,7 +2097,11 @@ static void update_bullets(Game *g)
                     !body_hit(&g->pl[j], b->x, b->y, 0))
                     continue;
                 hit = 1;
-                if (b->kind != B_ROCKET) {
+                if (b->kind == B_FLAME) {       /* burns without bowling you over */
+                    Player *v = &g->pl[j];
+                    if (!v->dead && v->hp > b->dmg) { v->hp -= b->dmg; v->hurt_t = 2; }
+                    else if (!v->dead) damage(g, j, b->dmg, b->vx * 0.3f, -5.0f);
+                } else if (b->kind != B_ROCKET) {
                     impact(g, b->x, b->y, g->pl[j].color);
                     if (!g->pl[j].dead) g->freeze = 3;
                     damage(g, j, b->dmg, b->vx * 0.45f, b->vy * 0.3f - 5.0f);
