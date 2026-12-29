@@ -349,7 +349,8 @@ static uint32_t darker(uint32_t c, int a)      /* a of 256 */
 static void lobby_render(const Surface *s, const Menu *m)
 {
     static const char *const HAT[NHATS] = { "NO HAT", "CAP", "TOP HAT", "COWBOY",
-                                            "HEADSET", "HORNS", "WIZARD", "HEADBAND" };
+                                            "HEADSET", "HORNS", "WIZARD", "HEADBAND",
+                                            "OMLET", "STEVIE", "DAMI", "ISAAC", "CRASHITO" };
     static const char *const FACE[NFACES] = { "NO FACE", "SHADES", "GLASSES", "MASK",
                                               "SCARF", "MUSTACHE" };
     float k = s->h / 720.0f, ox = (s->w - 1280.0f * k) * 0.5f;
@@ -389,7 +390,7 @@ static void lobby_render(const Surface *s, const Menu *m)
                      m->plugged[i] ? "HUMAN" : "NO PAD";
         row[L_COLOR] = in ? COLOR_NAME[m->color[i]] : "-";
         row[L_HAT] = in ? HAT[m->hat[i]] : "-";
-        row[L_FACE] = in ? FACE[m->face[i]] : "-";
+        row[L_FACE] = in && m->hat[i] < HEADS ? FACE[m->face[i]] : "-";
         for (r = L_WHO; r <= L_FACE; r++) {
             int top = 388 + r * 50, sel = on && m->row == r;
             rounded(s, x0 + Y(14), Y(top) - lift, x1 - Y(14), Y(top + 42) - lift, Y(14),
