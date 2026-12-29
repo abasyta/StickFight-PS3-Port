@@ -636,14 +636,29 @@ static void friend_head(const Head *h, int which, float t)
     float w = h->wind;
     int i;
     switch (which) {
-    case 8:                                             /* Omlet: a neon block */
-        hquad(h, -13, -12, 13, -12, 13, 13, -13, 13, 0x002C1458u);
-        hquad(h, -11, -10, 11, -10, 11, 11, -11, 11, 0x00A048E0u);
-        hline(h, -8, -7, 8, 8, 1.8f, 0x00F4E8FFu);
-        hline(h, -8, 8, 8, -7, 1.8f, 0x00F4E8FFu);
-        hquad(h, 0, -6.5f, 7, 0.5f, 0, 7.5f, -7, 0.5f, 0x00102038u);
-        hquad(h, 0, -4, 4.5f, 0.5f, 0, 5, -4.5f, 0.5f, 0x0040F0E0u);
+    case 8: {                                           /* Omlet: his emblem, lit */
+        hdot(h, 0, 1, 16.0f, 0x00481C78u);
+        hdot(h, 0, 1, 14.2f, 0x008838C0u);
+        hdot(h, 0, 0, 11.0f, 0x00A850D0u);
+        for (i = 0; i < 14; i++) {                      /* two arcs of light circling */
+            float g = t * 1.6f + (i % 7) * 0.2f + (i / 7) * 3.14159f;
+            hdot(h, cosf(g) * 15.2f, 1 + sinf(g) * 15.2f, 1.3f,
+                 i / 7 ? 0x00FF60D0u : 0x0050F0FFu);
+        }
+        for (i = 0; i < 4; i++) {                       /* four notched arms */
+            float sx = i & 1 ? -1.0f : 1.0f, sy = i & 2 ? -1.0f : 1.0f;
+            hquad(h, sx * 1, 1 + sy * 5, sx * 6, 1 + sy * 11, sx * 11, 1 + sy * 6,
+                  sx * 5, 1 + sy * 1, 0x00E8E4FFu);
+            hline(h, sx * 6, 1 + sy * 11.5f, sx * 8, 1 + sy * 13, 1.5f, 0x00E8E4FFu);
+            hline(h, sx * 11, 1 + sy * 6.5f, sx * 12.5f, 1 + sy * 8.5f, 1.5f, 0x00E8E4FFu);
+        }
+        hquad(h, 0, -6.5f, 7.5f, 1, 0, 8.5f, -7.5f, 1, 0x00142048u);
+        hquad(h, 0, -4, 5, 1, 0, 6, -5, 1, 0x0030D8E8u);
+        hquad(h, 0, -1.5f, 2.5f, 1, 0, 3.5f, -2.5f, 1, 0x00D0FFFFu);
+        for (i = -1; i <= 1; i += 2)
+            hquad(h, i * 11, -1.5f, i * 13.5f, 1, i * 11, 3.5f, i * 8.5f, 1, 0x0030D8E8u);
         break;
+    }
     case 9:                                             /* Stevie: a feathered friend */
         for (i = 0; i < 3; i++)                         /* crest */
             hline(h, -3 - i * 3, 7 - i * 2, -15 - i * 3 - w, 13 - i * 6 + sinf(t * 3 + i) * 2,
@@ -656,50 +671,58 @@ static void friend_head(const Head *h, int which, float t)
         hdot(h, 5.3f, 2.5f, 1.6f, 0x00181018u);
         hline(h, 1, 6, 8, 5, 1.1f, 0x00302018u);
         break;
-    case 10: {                                          /* Dami: hair in the wind */
-        float pa = -6, pb = 8;
-        for (i = 1; i <= 6; i++) {
-            float a = -6 - i * (5.0f + w * 0.6f),
-                  b = 8 - i * (3.2f - fminf(w, 6) * 0.42f) + sinf(t * 3.2f - i * 0.9f) * i * 0.9f;
-            hline(h, pa, pb, a, b, 6.0f - i * 0.72f, i & 1 ? 0x002878F0u : 0x0040B0FFu);
-            pa = a; pb = b;
+    case 10:                                            /* Dami: a head of blue fire */
+        for (i = 0; i < 6; i++) {
+            float a = -9 + i * 3.4f, high = 13 + 7 * sinf(t * 6 + i * 2.1f) + (i == 2 ? 6 : 0);
+            hquad(h, a - 4.5f, 4, a + 4.5f, 4, a - w * 1.3f, 8 + high, a - w * 1.3f, 8 + high,
+                  0x001860F0u);
+            hquad(h, a - 2.5f, 4, a + 2.5f, 4, a - w * 0.8f, 6 + high * 0.6f,
+                  a - w * 0.8f, 6 + high * 0.6f, 0x0050D0FFu);
         }
-        hdot(h, -1, 4, 9.5f, 0x002060D0u);              /* swept fringe */
-        hdot(h, 0, -0.5f, 9.4f, 0x00E8B890u);
-        hquad(h, -9, 5, 8, 9, 11, 4.5f, -6, 7, 0x002878F0u);
-        hquad(h, -3, 3.5f, 12, 3.5f, 11, -1, -2, -1, 0x00101828u);  /* visor */
-        hline(h, -9, 2, -3, 2, 1.0f, 0x00101828u);
-        hline(h, 0, 2.2f, 4, 2.2f, 0.8f, 0x0060E8FFu);
+        hdot(h, 0, 0, 11.0f, 0x00101C48u);
+        hquad(h, -1, 4.5f, 5, 2, 4, -0.5f, -0.5f, 0.5f, 0x0080F0FFu);   /* bright eyes */
+        hquad(h, 6.5f, 2, 11, 4.5f, 10, 0.5f, 7, -0.5f, 0x0080F0FFu);
+        hline(h, 0, -5, 3, -6.5f, 1.0f, 0x0080F0FFu);
+        hline(h, 3, -6.5f, 9, -4.5f, 1.0f, 0x0080F0FFu);
+        break;
+    case 11: {                                          /* Isaac: a young dragon */
+        float jaw = 1.5f + sinf(t * 4) * 1.5f, wag = sinf(t * 9) * 2.5f;
+        for (i = 0; i < 3; i++)                         /* back frill */
+            hquad(h, -8, 8 - i * 7, -6, 3 - i * 7, -18 - w, 9 - i * 8, -18 - w, 9 - i * 8,
+                  0x00E86020u);
+        hline(h, -3, 9, -13, 19, 2.2f, 0x00F0D890u);    /* horns */
+        hline(h, -13, 19, -20, 20, 1.3f, 0x00F0D890u);
+        hline(h, 4, 10, -2, 20, 1.8f, 0x00F0D890u);
+        hdot(h, -1, 1, 11.0f, 0x00187860u);
+        hquad(h, 2, 9, 21, 2, 21, -3, 3, -4, 0x00187860u);      /* snout */
+        hdot(h, 19.5f, -0.5f, 3.2f, 0x00187860u);
+        hquad(h, -2, -5, 18, -5 - jaw, 15, -9 - jaw, 0, -10, 0x00105040u);
+        for (i = 0; i < 4; i++)                         /* teeth */
+            hquad(h, 6 + i * 3.6f, -3.6f, 9 + i * 3.6f, -3.7f, 7.5f + i * 3.6f, -7,
+                  7.5f + i * 3.6f, -7, 0x00FFFFFFu);
+        hline(h, 14, -6 - jaw, 24, -8 - jaw + wag, 1.3f, 0x00FF5070u);
+        hline(h, 24, -8 - jaw + wag, 28, -6 - jaw + wag, 0.8f, 0x00FF5070u);
+        hline(h, 24, -8 - jaw + wag, 28, -11 - jaw + wag, 0.8f, 0x00FF5070u);
+        hdot(h, 5, 4, 3.4f, 0x00FFC820u);
+        hline(h, 5.6f, 6, 5.6f, 2, 0.9f, 0x00181008u);
+        hline(h, 0, 8.5f, 10, 6, 1.6f, 0x00105040u);    /* brow */
+        hdot(h, 19.5f, 1, 0.9f, 0x00081810u);
         break;
     }
-    case 11:                                            /* Isaac: a cheeky one-eyed beast */
-        for (i = -1; i <= 1; i += 2) {
-            hline(h, i * 5, 9, i * 9 + sinf(t * 3 + i) * 2, 19, 1.3f, 0x007820A0u);
-            hdot(h, i * 9 + sinf(t * 3 + i) * 2, 20, 2.8f, 0x0060F0A0u);
-        }
-        hdot(h, 0, 0, 12.0f, 0x00D830B8u);
-        hdot(h, 3, 3, 6.0f, 0x00FFFFFFu);
-        hdot(h, 4.5f, 3 + sinf(t * 1.7f), 2.8f, 0x00181028u);
-        hquad(h, -3, -4, 11, -3, 8, -8, 0, -8.5f, 0x00400830u);
-        hline(h, 1, -4.5f, 2, -6, 1.1f, 0x00FFFFFFu);
-        hline(h, 7, -4, 7.5f, -5.5f, 1.1f, 0x00FFFFFFu);
-        {                                               /* the tongue has its own plans */
-            float wag = sinf(t * 5.0f) * 4;
-            hline(h, 5, -7, 9 + wag * 0.4f, -13, 2.6f, 0x00FF7890u);
-            hline(h, 9 + wag * 0.4f, -13, 10 + wag, -19, 2.2f, 0x00FF7890u);
-        }
-        break;
-    case 12:                                            /* Crashito: the avenging guacamole */
-        hdot(h, 0, -1, 13.0f, 0x00285C20u);
-        hdot(h, 0, 8, 9.0f, 0x00285C20u);
-        hdot(h, 0, -1, 10.8f, 0x00C8E060u);
-        hdot(h, 0, 8, 6.8f, 0x00C8E060u);
-        hdot(h, 0, -6, 4.6f, 0x00884C20u);              /* the stone */
-        hdot(h, -1.2f, -4.8f, 1.4f, 0x00C08850u);
-        hquad(h, -11, 6, 11.5f, 6, 11, -0.5f, -10.5f, -0.5f, 0x00E02830u);
-        hline(h, -10, 3, -18 - w, 5 + sinf(t * 3) * 3, 1.6f, 0x00E02830u);
-        hdot(h, 1.5f, 3, 2.6f, 0x00FFFFFFu);  hdot(h, 2.2f, 3, 1.3f, 0x00101010u);
-        hdot(h, 8, 3, 2.3f, 0x00FFFFFFu);     hdot(h, 8.6f, 3, 1.2f, 0x00101010u);
+    case 12:                                            /* Crashito: the masked avenger */
+        hdot(h, 0, 0, 11.8f, 0x00188838u);
+        hline(h, -9, 6, 6, 11, 1.4f, 0x00FFD020u);      /* flame trim */
+        hquad(h, -2, 7, 12, 8, 10, -1, 1, 0, 0x00FFD020u);
+        hquad(h, -1, 5.5f, -10, 9, -6, 3, -1, 1, 0x00FFD020u);
+        hquad(h, 0.5f, 5.5f, 5.5f, 3.5f, 5, 0.5f, 1, 1.5f, 0x00FFFFFFu);
+        hquad(h, 7, 3.5f, 11.5f, 6, 10.5f, 1.5f, 7.5f, 0.5f, 0x00FFFFFFu);
+        hdot(h, 3.8f, 2.6f, 1.2f, 0x00101010u);
+        hdot(h, 9.2f, 2.8f, 1.2f, 0x00101010u);
+        hquad(h, 1, -3.5f, 11, -3, 9.5f, -7.5f, 3, -8, 0x00FFD020u);
+        hquad(h, 2.8f, -4.5f, 9.5f, -4.2f, 8.5f, -6.6f, 3.8f, -6.8f, 0x00502018u);
+        hline(h, 3.5f, -5, 9, -4.8f, 0.8f, 0x00FFFFFFu);
+        hline(h, -10, -3, -20 - w, -6 + sinf(t * 3) * 4, 1.8f, 0x00E02830u);   /* laces */
+        hline(h, -10, -5, -18 - w, -13 - sinf(t * 3) * 3, 1.5f, 0x00E02830u);
         break;
     }
 }
@@ -853,7 +876,7 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
     }
 
     head = w[P_HEAD];
-    if (pl->hat) head.y -= pl->hat == 2 || pl->hat == 6 || pl->hat == 11 ? 18 : 8;
+    if (pl->hat) head.y -= pl->hat == 2 || pl->hat == 6 || pl->hat >= 9 ? 18 : 12;
     if (idx == leader) {                /* crown for whoever is ahead */
         int k;
         world_rect(s, cam, head.x - 8, head.y - 20, 16, 5, 0x00FFD83Du);
