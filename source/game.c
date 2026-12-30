@@ -1638,10 +1638,10 @@ static void fire(Game *g, int who)
     if (rocket || w == W_GRENADE || w == W_SNIPER || w == W_SHOTGUN)
         emit(g, FX_SMOKE, mx, my, 0x008890A8u, rocket ? 6 : 3, 2.0f, 11.0f, 30);
     emit(g, FX_SQUARE, pl->x, pl->y - 80, 0x00D9A441u, 1, 5.0f, 3.0f, 40);  /* casing */
-    g->sfx |= w == W_REVOLVER || w == W_RIFLE ? SFX_SNIPER : w == W_M4 ? SFX_SMG :
+    g->sfx |= w == W_REVOLVER || w == W_RIFLE ? SFX_SNIPER : w == W_M4 || w == W_SMG || w == W_MINIGUN ? SFX_RIFLE :
               w == W_SWARM ? SFX_SHOTGUN : w == W_PLASMA ? SFX_LASER : w == W_FLAMER ? SFX_HISS :
               w == W_SHOTGUN || rocket ? SFX_SHOTGUN :
-              w == W_SMG || w == W_MINIGUN || w == W_PISTOL ? SFX_SMG : w == W_SNIPER ? SFX_SNIPER :
+              w == W_PISTOL ? SFX_SMG : w == W_SNIPER ? SFX_SNIPER :
               w == W_LASER || w == W_BOUNCE ? SFX_LASER :
               w == W_SNAKE || w == W_BIGSNAKE ? SFX_HISS : SFX_SHOT;
     {   /* recoil you can ride: shoot downward to fly */

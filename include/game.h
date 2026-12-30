@@ -43,7 +43,7 @@ enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING, FX_PUFF, FX_STREAK, FX_ST
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
        SFX_BOOM = 32, SFX_PICKUP = 64, SFX_WIN = 128, SFX_ZAP = 256, SFX_BEEP = 512,
        SFX_RUMBLE = 1024, SFX_SMG = 2048, SFX_SNIPER = 4096, SFX_LASER = 8192,
-       SFX_HISS = 16384 };
+       SFX_HISS = 16384, SFX_RIFLE = 32768 };
 
 typedef struct { float x, y; } Vec;
 /* hp <= 0: the block is gone. flash: frames to draw it bright after damage. */

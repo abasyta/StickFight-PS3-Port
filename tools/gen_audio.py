@@ -78,6 +78,16 @@ def echo(s, taps):
 # short so automatic fire does not pile up.
 save('shot',    sample('rifle_shot_02.mp3', length=.5))
 save('smg',     sample('ppsh_P_22P.ogg', start=1.1, length=.34))
+# Machine guns: one full rifle shot with its echo rolling away.
+def rifle():
+    s = drive(sample('rifle_shot_03.mp3'), 2.2) + [0.0] * int(.5 * R)
+    low = lowpass(s[:int(.6 * R)], .2)
+    for t, a in ((.11, .3), (.23, .18), (.38, .1)):
+        for i, v in enumerate(low):
+            if i + int(t * R) < len(s): s[i + int(t * R)] += v * a
+    return s
+
+save('rifle',   rifle())
 save('shotgun', drive(sample('artillery_02.mp3', length=.75), 1.6))
 save('sniper',  drive(sample('rifle_shot_03.mp3', rate=.8), 1.6))
 save('laser',   sample('laser_large_02.mp3', length=.4))

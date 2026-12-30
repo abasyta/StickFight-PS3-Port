@@ -18,6 +18,7 @@
 #include "beep_bin.h"
 #include "rumble_bin.h"
 #include "smg_bin.h"
+#include "rifle_bin.h"
 #include "sniper_bin.h"
 #include "laser_bin.h"
 #include "hiss_bin.h"
@@ -53,7 +54,19 @@ void audio_start(void)
 
 static void play(const u8 *data, u32 bytes, float vol)
 {
-    int i, pick = 0;
+    int i, pick = 0, same = 0, oldest = 0;
+    /* automatic fire: at most three tails at once, so it never drowns the
+       explosions or takes every voice */
+    for (i = 0; i < VOICES; i++)
+        if (voice[i].pos < voice[i].len && voice[i].data == (const s16 *)data) {
+            if (!same || voice[i].pos > voice[oldest].pos) oldest = i;
+            same++;
+        }
+    if (same >= 3) {
+        voice[oldest].pos = 0;
+        voice[oldest].vol = vol;
+        return;
+    }
     for (i = 0; i < VOICES; i++) {
         if (voice[i].pos >= voice[i].len) { pick = i; break; }
         if (voice[i].pos > voice[pick].pos) pick = i;
@@ -91,6 +104,7 @@ void audio_update(unsigned int m)
     if (m & SFX_SHOT)    play(shot_bin, shot_bin_size, 0.75f);
     if (m & SFX_SHOTGUN) play(shotgun_bin, shotgun_bin_size, 0.9f);
     if (m & SFX_SMG)     play(smg_bin, smg_bin_size, 0.6f);
+    if (m & SFX_RIFLE)   play(rifle_bin, rifle_bin_size, 0.55f);
     if (m & SFX_SNIPER)  play(sniper_bin, sniper_bin_size, 1.0f);
     if (m & SFX_LASER)   play(laser_bin, laser_bin_size, 0.65f);
     if (m & SFX_HISS)    play(hiss_bin, hiss_bin_size, 0.75f);
