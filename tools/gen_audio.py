@@ -137,3 +137,34 @@ for bar in range(BARS):
                          (2 * ((t * f * 1.007) % 1) - 1)) * (1 - x))
             put(at, drive(lowpass(note, .22 if bar < 8 else .4), 2.2), .3)
 save('music', lowpass(song, .75))
+
+# The wardrobe tune: soft mallets over a warm bass, unhurried and a bit cheeky.
+BPM = 92
+STEP = int(R * 60 / BPM / 4)
+song = [0.0] * (STEP * 16 * 8)
+
+def mallet(n, sec=.55):
+    f = hz(n)
+    return synth(sec, lambda t, x: (math.sin(2 * math.pi * f * t) * math.exp(-4 * x) +
+                 .25 * math.sin(2 * math.pi * f * 4 * t) * math.exp(-14 * x)) * min(1, t * 300) * (1 - x))
+
+def warm(n, sec=.6):
+    f = hz(n)
+    return synth(sec, lambda t, x: math.sin(2 * math.pi * f * t) * min(1, t * 80) * (1 - x))
+
+CHORDS = [(48, (64, 67, 71)), (45, (64, 69, 72)), (50, (65, 69, 72)), (43, (65, 67, 71))]
+TUNE = [(76, 79, 0, 81, 79, 0, 76, 0), (72, 0, 76, 0, 81, 0, 79, 76),
+        (77, 81, 0, 84, 81, 0, 77, 0), (79, 0, 77, 74, 0, 71, 74, 0)]
+shaker = [a - b for a, b in zip(*(lambda n: (n, lowpass(n, .4)))(burst(.05, 7, 1)))]
+for bar in range(8):
+    root, chord = CHORDS[bar % 4]
+    for s in range(16):
+        at = (bar * 16 + s) * STEP
+        if s in (0, 8): put(at, warm(root), .5)
+        if s == 11: put(at, warm(root + 7, .3), .3)
+        if s in (4, 12):
+            for n in chord: put(at, mallet(n, .4), .09)
+        if s % 4 == 2: put(at, shaker, .07)
+        if s % 2 == 0 and TUNE[bar % 4][s // 2] and (bar >= 4 or bar % 2 == 0):
+            put(at, mallet(TUNE[bar % 4][s // 2]), .28)
+save('calm', song)

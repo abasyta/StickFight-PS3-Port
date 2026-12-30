@@ -261,6 +261,7 @@ int main(void)
             }
             if (menu.screen == SCREEN_QUIT) break;
             audio_set(menu.music, menu.sfx);
+            audio_tune(menu.screen == SCREEN_LOBBY);
             audio_update(sfx);
 
             /* draw in main memory (blending needs reads), then copy to video */

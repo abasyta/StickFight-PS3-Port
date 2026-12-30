@@ -6,7 +6,8 @@
 typedef struct { uint32_t *px; int w, h; } Surface;
 
 void render_game(const Surface *s, const Game *g);
-void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player);
+void render_room(const Surface *s, const Game *g, const Camera *cam);
+void render_actor(const Surface *s, const Game *g, const Camera *cam);
 void render_figure(const Surface *s, float x, float y, float k, uint32_t color,
                    int hat, int face, float t);
 Vec render_point(const Surface *s, const Camera *cam, float x, float y);

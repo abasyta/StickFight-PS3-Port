@@ -1907,44 +1907,6 @@ static void draw_splat(const Surface *s, const Game *g, const Camera *cam, int w
         }
 }
 
-static void paint_night(const Surface *s, int floor_y)
-{
-    static const struct { float x, w, h, roof; } T[] = {
-        { 40, 90, 250, 80 },  { 150, 60, 170, 60 }, { 905, 70, 300, 120 },
-        { 975, 120, 420, 150 }, { 1095, 70, 260, 100 }, { 1180, 110, 180, 70 },
-    };
-    float kx = s->w / 1280.0f, k = s->h / 720.0f;
-    int i, j;
-
-    gradient(s, 0x00050A1Cu, 0x0016284Au);
-    moon(s, s->w * 0.53f, s->h * 0.36f, 280 * k, 0x008E9CC4u, 72);
-    soft_disc(s, s->w * 0.50f, s->h * 0.30f, 70 * k, 0x00A8B4D8u, 14, 0);
-    soft_disc(s, s->w * 0.59f, s->h * 0.45f, 46 * k, 0x00303C60u, 22, 0);
-    for (i = 0; i < 70; i++)                            /* faint stars */
-        fill_rect(s, (int)(((i * 367) % 1280) * kx), (int)(((i * 191) % 420) * k),
-                  (int)(((i * 367) % 1280) * kx) + 2, (int)(((i * 191) % 420) * k) + 2,
-                  0x00586890u);
-    for (i = 0; i < 6; i++) {                           /* gothic towers */
-        float x = T[i].x * kx, w = T[i].w * kx, top = floor_y - T[i].h * k;
-        Vec v[4];
-        fill_rect(s, (int)x, (int)top, (int)(x + w), floor_y, 0x000A1228u);
-        fill_rect(s, (int)(x - 6 * kx), (int)top, (int)(x + w + 6 * kx), (int)(top + 10 * k), 0x000A1228u);
-        v[0].x = x - 4 * kx; v[0].y = top + 2;
-        v[1].x = x + w + 4 * kx; v[1].y = top + 2;
-        v[2].x = v[3].x = x + w * 0.5f; v[2].y = v[3].y = top - T[i].roof * k;
-        fill_quad(s, v, 0x000A1228u);
-        for (j = 0; j < 3; j++) {                       /* a few lit windows */
-            float wx = x + w * 0.5f - 5 * kx, wy = top + (40 + j * 62) * k;
-            if ((i + j) % 3 || wy > floor_y - 40 * k) continue;
-            disc(s, wx + 5 * kx, wy, 5 * k, 0x00D89A40u);
-            fill_rect(s, (int)wx, (int)wy, (int)(wx + 10 * kx), (int)(wy + 18 * k), 0x00D89A40u);
-        }
-    }
-    for (i = 0; i < 16; i++)                            /* black hills in front */
-        disc(s, i * 90.0f * kx, floor_y + (60 + (i * 37) % 50) * k, (90 + (i * 29) % 40) * k,
-             0x00070D1Eu);
-    vignette(s);
-}
 
 /* The main menu: a quiet moonlit night, candles flickering. */
 /* One fighter standing at a screen point, for the lobby. */
@@ -1965,43 +1927,47 @@ void render_figure(const Surface *s, float x, float y, float k, uint32_t color,
     draw_player(s, &pl, &c, -1, -2);
 }
 
-void render_room(const Surface *s, const Game *g, const Camera *cam, int show_player)
+/* The menu room: one quiet colour lit from the middle, big soft shapes
+   drifting through it, and a solid ledge. */
+static void paint_room(const Surface *s, int hz)
+{
+    int x, y;
+    float cx = s->w * 0.5f, cy = s->h * 0.42f, rx = 1.0f / (s->w * 0.62f), ry = 1.0f / (s->h * 0.8f);
+    for (y = 0; y < s->h; y++)
+        for (x = 0; x < s->w; x++) {
+            float dx = (x - cx) * rx, dy = (y - cy) * ry, q = 1.0f - dx * dx - dy * dy;
+            int a = q > 0 ? (int)(q * 256.0f) : 0;
+            s->px[(long)y * s->w + x] =
+                (uint32_t)((0x1C + ((0x46 - 0x1C) * a >> 8)) << 16 |
+                           (0x14 + ((0x3A - 0x14) * a >> 8)) << 8 |
+                           (0x3C + ((0x86 - 0x3C) * a >> 8)));
+        }
+    (void)hz;
+}
+
+void render_room(const Surface *s, const Game *g, const Camera *cam)
 {
     float t = (float)g->frame, k = s->h / 720.0f;
-    Vec floor = to_screen(s, cam, 0, ROOM_FLOOR);
-    int hz = (int)floor.y, i;
+    int hz = (int)to_screen(s, cam, 0, ROOM_FLOOR).y, i;
     Surface to;
 
-    if (store_begin(s, &to, NSTAGES + 1 + hz)) paint_night(&to, hz);
+    if (store_begin(s, &to, NSTAGES + 1)) paint_room(&to, hz);
     store_show(s);
 
-    for (i = 0; i < 22; i++) {                          /* drifting embers */
-        float x = fmodf(i * 173.0f + sinf(t * 0.015f + i) * 24 + 2000, 1280.0f) * s->w / 1280.0f;
-        float y = (600.0f - fmodf(t * (0.3f + (i % 3) * 0.14f) + i * 97, 640.0f)) * k;
-        if (y > hz - 20 * k) continue;
-        fill_rect(s, (int)x, (int)y, (int)x + 2 + i % 2, (int)y + 2 + i % 2,
-                  i % 3 ? 0x005A9CB0u : 0x00C8A870u);
+    for (i = 0; i < 14; i++) {
+        float x = fmodf(i * 367.0f + t * (0.25f + (i % 3) * 0.12f), 1500.0f) - 110;
+        float y = 90 + (i * 197) % 470 + sinf(t * 0.012f + i * 2) * 26;
+        soft_disc(s, x * s->w / 1280.0f, y * k, (22 + (i * 13) % 46) * k,
+                  i % 3 ? 0x007C6CD8u : 0x0050B8D0u, 46, 1);
     }
-    fill_rect(s, 0, hz, s->w, s->h, 0x0004081Au);       /* the ledge */
-    fill_rect(s, 0, hz, s->w, (int)(hz + 8 * k), 0x00C4B4A4u);
-    for (i = 0; i < 26; i++) {                          /* pale rocks on top */
-        float x = (i * 53 + (i * i * 17) % 31) * s->w / 1280.0f;
-        disc(s, x, hz + 4 * k, (4.0f + (i * 7) % 6) * k, 0x00C4B4A4u);
-    }
-    for (i = -1; i <= 1; i += 2) {                      /* candle posts */
-        float x = i * 450.0f, f = sinf(t * 0.23f + i) * 2 + sinf(t * 0.57f) * 1.2f;
-        Vec a;
-        world_rect(s, cam, x - 5, ROOM_FLOOR - 230, 10, 230, 0x00020512u);
-        world_rect(s, cam, x - 22, ROOM_FLOOR - 236, 44, 8, 0x00020512u);
-        world_rect(s, cam, x - 9, ROOM_FLOOR - 264, 18, 28, 0x00B8ACA0u);
-        a = to_screen(s, cam, x, ROOM_FLOOR - 280);
-        soft_disc(s, a.x, a.y, (44 + f * 3) * cam->zoom, 0x0020B8C8u, 70, 1);
-        world_disc(s, cam, x, ROOM_FLOOR - 274, 8, 0x0050E8E8u);
-        triangle(s, cam, x - 7, ROOM_FLOOR - 277, x + 7, ROOM_FLOOR - 277,
-                 x + f, ROOM_FLOOR - 302, 0x0050E8E8u);
-        world_disc(s, cam, x, ROOM_FLOOR - 274, 4, 0x00E8FFFFu);
-    }
-    if (show_player) draw_player(s, &g->pl[0], cam, -1, -2);
+    fill_rect(s, 0, hz, s->w, s->h, 0x000C0A1Au);
+    fill_rect(s, 0, hz, s->w, (int)(hz + 7 * k), 0x00B8B0E0u);
+}
+
+/* The walking fighter, drawn after the furniture so he stands in front. */
+void render_actor(const Surface *s, const Game *g, const Camera *cam)
+{
+    draw_player(s, &g->pl[0], cam, -1, -2);
 }
 
 Vec render_point(const Surface *s, const Camera *cam, float x, float y)

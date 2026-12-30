@@ -2470,8 +2470,6 @@ static void update_camera(Game *g, int sw, int sh)
     g->cam.zoom += (tz - g->cam.zoom) * 0.06f;
 }
 
-const float game_box_x[NBOXES] = { -170.0f, 80.0f, 330.0f };
-
 void game_room_init(Game *g, int color)
 {
     int i, k;
@@ -2485,10 +2483,6 @@ void game_room_init(Game *g, int color)
     add_block(g, -520, ROOM_FLOOR, 1040, 200, 0, 99999);
     add_block(g, -520, -600, 40, 900, 0, 99999);
     add_block(g, 480, -600, 40, 900, 0, 99999);
-    for (i = 0; i < NBOXES; i++)                    /* two thick walls each */
-        for (k = -1; k <= 1; k += 2)
-            add_block(g, game_box_x[i] + k * BOX_HALF - 6, ROOM_FLOOR - BOX_HIGH,
-                      12, BOX_HIGH, 0, 99999);
     for (i = 1; i < NPLAYERS; i++)
         g->pl[i].out = g->pl[i].dead = 1;
     pl->color = game_colors[color];

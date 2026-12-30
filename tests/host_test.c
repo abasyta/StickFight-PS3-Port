@@ -219,41 +219,48 @@ int main(int argc, char **argv)
                   back = { .back = 1 };
         Input play = { 0 };
         Surface s = { malloc(W * H * 4), W, H };
-        int step, box;
+        int step;
         memset(&none, 0, sizeof(none));
         play.human = 1;
         menu_init(&m);
         assert(m.screen == SCREEN_ROOM);
-        for (box = 0; box < NBOXES; box++) {        /* run, jump, drop in */
-            menu_init(&m);
-            for (step = 0; step < 600 && m.screen == SCREEN_ROOM; step++) {
-                const Player *pl = &m.room.pl[0];
-                float aim = game_box_x[box] - pl->x - pl->vx * 9;
-                play.move = aim > 8 ? 1.0f : aim < -8 ? -1.0f : 0.0f;
-                play.jump = pl->grounded ? !play.jump && step % 40 < 20 : 1;
-                menu_update(&m, &none, &play, &g);
-                menu_render(&s, &m, &g);
-            }
-            assert(m.screen == SCREEN_CLOSING && m.box == box);
-            memset(&play, 0, sizeof(play));
-            play.human = 1;
-            for (step = 0; step < LID_TIME; step++) menu_update(&m, &none, &play, &g);
-            assert(m.screen == (box == BOX_PLAY ? SCREEN_LOBBY :
-                                box == BOX_OPTIONS ? SCREEN_OPTIONS : SCREEN_EXIT));
-            /* Circle is also the kick, and it is still held on the way out,
-               as may be a direction: neither may throw us into another box */
-            play.dash = 1;
-            play.move = -1.0f;
-            menu_update(&m, &back, &play, &g);
-            for (step = 0; step < 150; step++) {
-                if (step == 20) play.dash = 0;
-                if (step == 45) play.move = 0;
-                menu_update(&m, &none, &play, &g);
-                assert(m.screen == SCREEN_ROOM);
-            }
-            play.move = 0;
+        /* walk to the wardrobe: Cross opens it without a jump, Circle leaves */
+        for (step = 0; step < 600; step++) {
+            float aim = CLOSET_X - m.room.pl[0].x - m.room.pl[0].vx * 9;
+            play.move = aim > 8 ? 1.0f : aim < -8 ? -1.0f : 0.0f;
+            menu_update(&m, &none, &play, &g);
+            menu_render(&s, &m, &g);
         }
-        m.box = BOX_PLAY; m.screen = SCREEN_LOBBY; m.row = 4;
+        play.move = 0; play.jump = 1;
+        menu_update(&m, &ok, &play, &g);
+        assert(m.screen == SCREEN_LOBBY && m.room.pl[0].grounded);
+        play.jump = 0;
+        menu_update(&m, &back, &play, &g);
+        assert(m.screen == SCREEN_ROOM);
+        /* Start opens the menu; exit asks first */
+        menu_update(&m, &start, &play, &g);
+        assert(m.screen == SCREEN_HOME);
+        m.row = 2; menu_update(&m, &ok, &play, &g);
+        assert(m.screen == SCREEN_EXIT);
+        menu_update(&m, &back, &play, &g);
+        menu_update(&m, &back, &play, &g);
+        assert(m.screen == SCREEN_ROOM);
+        /* jump under the rock and kick it: the match starts */
+        menu_init(&m);
+        for (step = 0; step < 900 && m.screen != SCREEN_GAME; step++) {
+            const Player *pl = &m.room.pl[0];
+            float aim = ROCK_X - 40 - pl->x - pl->vx * 9;
+            play.move = aim > 10 ? 1.0f : aim < -10 ? -1.0f : 0.0f;
+            play.jump = fabsf(aim) < 40 && step % 50 < 22;
+            play.dash = !pl->grounded && step % 50 >= 8 && step % 50 < 14;
+            menu_update(&m, &none, &play, &g);
+            menu_render(&s, &m, &g);
+        }
+        assert(m.screen == SCREEN_GAME);
+        memset(&play, 0, sizeof(play));
+        play.human = 1;
+        menu_init(&m);
+        m.screen = SCREEN_LOBBY; m.row = 4;
         for (step = 0; step < 12; step++) {             /* walk every row */
             menu_update(&m, &down, &play, &g);
             menu_render(&s, &m, &g);
@@ -266,7 +273,8 @@ int main(int argc, char **argv)
                 for (k = i + 1; k < NPLAYERS; k++) assert(m.color[i] != m.color[k]);
         }
         m.fighters = 2;
-        menu_update(&m, &start, &play, &g);
+        m.screen = SCREEN_STARTING; m.start_t = START_TIME - 1;
+        menu_update(&m, &none, &play, &g);
         assert(m.screen == SCREEN_GAME && g.fighters == 2 && g.pl[3].out);
         memset(in, 0, sizeof(in));
         run(3000);
@@ -280,7 +288,7 @@ int main(int argc, char **argv)
         assert(m.screen == SCREEN_ROOM);
         free(s.px);
         if (dir) {                                      /* pictures of the menus */
-            static const int SHOT[] = { SCREEN_ROOM, SCREEN_CLOSING, SCREEN_LOBBY, SCREEN_OPTIONS };
+            static const int SHOT[] = { SCREEN_ROOM, SCREEN_HOME, SCREEN_LOBBY, SCREEN_OPTIONS };
             int n;
             for (n = 0; n < 4; n++) {
                 char path[512];
@@ -288,9 +296,8 @@ int main(int argc, char **argv)
                 FILE *out;
                 int q;
                 menu_init(&m);
-                if (n == 0) { m.room.pl[0].x = -270; game_pose(&m.room.pl[0], m.room.pl[0].p); }
+                if (n == 0) { m.room.pl[0].x = 330; m.closet_open = 16; game_pose(&m.room.pl[0], m.room.pl[0].p); }
                 m.screen = SHOT[n]; m.row = n == 2 ? 4 : 0;
-                m.lid_t = 12; m.box = n == 3 ? BOX_OPTIONS : BOX_PLAY;
                 menu_render(&v, &m, &g);
                 snprintf(path, sizeof(path), "%s/0_menu%d.ppm", dir, n);
                 out = fopen(path, "wb");

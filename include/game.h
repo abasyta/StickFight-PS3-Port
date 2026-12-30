@@ -145,12 +145,8 @@ typedef struct {
 #define NCOLORS 8
 extern const uint32_t game_colors[NCOLORS];
 void game_init(Game *g);
-/* The menu room: one fighter, three cardboard boxes, nothing that hurts. */
-#define NBOXES      3
-#define BOX_HALF    50.0f
-#define BOX_HIGH    62.0f
+/* The menu room: one fighter, nothing that hurts. */
 #define ROOM_FLOOR  300.0f
-extern const float game_box_x[NBOXES];
 void game_room_init(Game *g, int color);
 void game_room_update(Game *g, const Input *in);
 /* A fresh match: scores cleared, first stage. */

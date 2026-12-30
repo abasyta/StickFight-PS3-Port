@@ -3,11 +3,16 @@
 #include "game.h"
 #include "render.h"
 
-/* SCREEN_ROOM is the main menu: walk around and jump into a box. */
-enum { SCREEN_ROOM, SCREEN_CLOSING, SCREEN_LOBBY, SCREEN_OPTIONS, SCREEN_EXIT,
-       SCREEN_GAME, SCREEN_PAUSE, SCREEN_QUIT };
-enum { BOX_PLAY, BOX_OPTIONS, BOX_EXIT };
-#define LID_TIME 22                 /* frames for a box to close over you */
+/* SCREEN_ROOM is the main menu: walk around, use the wardrobe, hit PLAY. */
+enum { SCREEN_ROOM, SCREEN_STARTING, SCREEN_LOBBY, SCREEN_OPTIONS, SCREEN_EXIT,
+       SCREEN_GAME, SCREEN_PAUSE, SCREEN_QUIT, SCREEN_HOME };
+#define START_TIME    40            /* frames the rock flies before the fight */
+#define CLOSET_X      340.0f        /* the wardrobe */
+#define CLOSET_HALF    62.0f
+#define ROCK_X          0.0f        /* the floating PLAY rock */
+#define ROCK_Y        (ROOM_FLOOR - 205.0f)
+#define ROCK_HW        96.0f
+#define ROCK_HH        42.0f
 
 /* Buttons that went down this frame. */
 typedef struct {
@@ -25,10 +30,9 @@ typedef struct {
     int hat[NPLAYERS], face[NPLAYERS];
     int music, sfx;                 /* on/off */
     uint32_t frame;
-    int box, lid_t, pop_t;          /* box in use; lid animation; just left */
-    int flying;                     /* still in the air after popping out */
-    float flap[NBOXES][2], flap_v[NBOXES][2];  /* swing away from open */
-    float wob[NBOXES], wob_v[NBOXES];           /* the box rocking */
+    int start_t;                    /* since PLAY was hit */
+    float rock_vx, rock_vy;         /* which way the blow sent it */
+    int closet_open;                /* 0..16, the doors */
     Game room;
 } Menu;
 

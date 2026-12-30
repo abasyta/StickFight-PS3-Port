@@ -6,6 +6,7 @@
 #include "game.h"
 
 #include "music_bin.h"
+#include "calm_bin.h"
 #include "shot_bin.h"
 #include "shotgun_bin.h"
 #include "punch_bin.h"
@@ -92,6 +93,16 @@ void audio_set(int music_on, int effects_on)
 {
     music.vol = music_on ? music_vol : 0.0f;
     sfx_on = effects_on;
+}
+
+void audio_tune(int calm)
+{
+    static int now;
+    if (calm == now) return;
+    now = calm;
+    music.data = (const s16 *)(calm ? calm_bin : music_bin);
+    music.len = (calm ? calm_bin_size : music_bin_size) / 2;
+    music.pos = 0;
 }
 
 void audio_update(unsigned int m)
