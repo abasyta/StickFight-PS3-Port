@@ -662,6 +662,21 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
     case W_CLUSTER: GUN(CLUSTER); break;
     case W_FLAMER: GUN(FLAMER); break;
     case W_CANNON: GUN(CANNON); break;
+    case W_NOVA: {                                  /* a crystal held in claws */
+        static const Shape NOVA[] = {
+            { 0x00301850u, 8, { -20,-8, -10,-16, 10,-16, 16,-10, 14,0, 0,3, -12,2, -22,-2 } },
+            { 0x00301850u, 4, { -12,0, -3,0, -9,17, -18,15 } },
+            { 0x00E8C060u, 4, { -10,-16, 2,-27, 8,-26, -2,-16 } },
+            { 0x008838E0u, 4, { 14,-12, 46,-23, 50,-20, 18,-7 } },
+            { 0x008838E0u, 4, { 14,-2, 46,9, 50,6, 18,-6 } },
+            { 0x00E8C060u, 4, { 12,-14, 18,-14, 18,0, 12,0 } },
+            { 0x0060F0FFu, 6, { 20,-7, 30,-15, 48,-11, 56,-7, 42,0, 28,1 } },
+            { 0x00E8FFFFu, 4, { 26,-8, 32,-12, 44,-9, 34,-5 } },
+        };
+        GUN(NOVA);
+        world_disc(s, c, x + ax * 62 - nx * 7, y + ay * 62 - ny * 7, 4.5f, 0x00C060FFu);
+        break;
+    }
     case W_DRAGON:                                  /* the prize: a golden maw */
         GUN(CANNON);
         for (i = 0; i < 6; i++)
@@ -2295,8 +2310,29 @@ void render_game(const Surface *s, const Game *g)
         if (d->vy > 0)                  /* light beam: everyone sees it coming */
             world_rect(s, cam, d->x - 2, d->y - 190, 4, 170, 0x008A84B8u);
         glow(s, cam, d->x, d->y - 9, 36.0f + (g->frame / 8) % 5,
-             d->type == W_HOLE ? 0x00B070FFu : 0x00B8C8F0u, 120);
+             d->type == W_HOLE || d->type == W_NOVA ? 0x00B070FFu : 0x00B8C8F0u, 120);
         draw_gun(s, cam, d->type, d->x - 6, d->y - 8, cosf(d->spin), sinf(d->spin));
+    }
+
+    if (g->box.state) {                             /* the mystery box */
+        float x = g->box.x, y = g->box.y, lid = g->box.state == 2 ? 20.0f : 0.0f;
+        float jig = g->box.state == 2 ? sinf(g->frame * 1.7f) * 2.5f : 0.0f;
+        world_rect(s, cam, x - 3, y - 260, 6, 210, 0x009048D0u);
+        glow(s, cam, x, y - 24, 62 + (g->frame / 6) % 6, 0x009030FFu, 130);
+        world_rect(s, cam, x - 36 + jig, y - 40, 72, 40, 0x00201030u);
+        world_rect(s, cam, x - 39 + jig, y - 52 - lid, 78, 14, 0x00382058u);
+        world_rect(s, cam, x - 26 + jig, y - 52 - lid, 8, 14, 0x00E8C060u);
+        world_rect(s, cam, x + 18 + jig, y - 52 - lid, 8, 14, 0x00E8C060u);
+        world_rect(s, cam, x - 26 + jig, y - 40, 8, 40, 0x00E8C060u);
+        world_rect(s, cam, x + 18 + jig, y - 40, 8, 40, 0x00E8C060u);
+        world_disc(s, cam, x + jig, y - 22, 9, 0x00C060FFu);
+        world_disc(s, cam, x + jig, y - 22, 4, 0x00E8FFFFu);
+        if (g->box.state == 2) {                    /* what will it be? */
+            int left = ROLL_TIME - g->box.t;
+            int show = left < 24 ? g->box.roll :
+                       W_PISTOL + (int)((g->box.t * (g->box.t < 60 ? 4u : 2u)) / 12) % (NWEAPONS - 1);
+            draw_gun(s, cam, show, x - 14, y - 92, 1, 0);
+        }
     }
 
     for (i = 0; i < NPLAYERS; i++) {
@@ -2345,6 +2381,14 @@ void render_game(const Surface *s, const Game *g)
         if (b->kind == B_HOLE) {
             world_disc(s, cam, b->x, b->y, 12.0f, 0x00B070FFu);
             world_disc(s, cam, b->x, b->y, 9.0f, 0x00080A12u);
+            continue;
+        }
+        if (b->kind == B_NOVA) {            /* a violet orb, two sparks circling */
+            float a = g->frame * 0.55f + i;
+            glow(s, cam, b->x, b->y, 30, 0x009030FFu, 210);
+            world_disc(s, cam, b->x, b->y, 8.0f, 0x00E0B0FFu);
+            world_disc(s, cam, b->x + cosf(a) * 14, b->y + sinf(a) * 14, 3.5f, 0x0060F0FFu);
+            world_disc(s, cam, b->x - cosf(a) * 14, b->y - sinf(a) * 14, 3.5f, 0x00FF70E0u);
             continue;
         }
         if (b->kind == B_BOUNCE) {

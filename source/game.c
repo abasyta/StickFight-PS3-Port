@@ -170,6 +170,7 @@ static void build_stage(Game *g)
             add_block(g, s * 680.0f - 60, 60, 120, 36, 1, 70);
         }
         add_block(g, -90, -20, 180, 36, 1, 90);
+        add_walls(g, 910);
         break;
     case STAGE_CRATES: {                            /* warehouse floor, TNT about */
         static const float C[][3] = {       /* x, height, which one is TNT */
@@ -199,6 +200,7 @@ static void build_stage(Game *g)
         add_spikes(g, -420, 210, 24, 310, 3);
         add_spikes(g, 396, 210, 24, 310, 2);
         add_spikes(g, -420, 500, 840, 140, 0);
+        add_walls(g, 900);
         break;
     case STAGE_CHAINS:                              /* a rope bridge over saws */
         add_block(g, -900, 190, 400, 600, 0, 99999);
@@ -248,6 +250,7 @@ static void build_stage(Game *g)
             add_block(g, -400.0f + i * 100, 110, 100, 18, 1, 45);
         for (i = 0; i < 8; i++)
             add_snake(g, -350.0f + i * 100, PIT_FLOOR, -1, 0);
+        add_walls(g, 900);
         break;
     case STAGE_ARENA: {                             /* a bowl with a saw in it */
         static const float H[][2] = { { -900, 90 }, { -700, 180 }, { -450, 280 },
@@ -287,6 +290,7 @@ static void build_stage(Game *g)
         static const float H[][2] = { { -950, 310 }, { -700, 220 }, { -450, 320 },
             { -200, 230 }, { 100, 340 }, { 420, 220 }, { 700, 320 }, { 950, 250 } };
         TERRAIN(H);
+        add_walls(g, 950);
         break;
     }
     case STAGE_CAVE: {                              /* the ceiling is hungry */
@@ -319,6 +323,7 @@ static void build_stage(Game *g)
             b->bounce = 1;
         }
         add_block(g, -100, -60, 200, 24, 1, 130);
+        add_walls(g, 900);
         break;
     }
     default:                                        /* factory: belts and lifts */
@@ -330,12 +335,13 @@ static void build_stage(Game *g)
         add_saw(g, 0, 318, 34, 0, 0.0f);
         stack(g, -760, 300, 2);
         put_tnt(g, 720, 300 - CRATE);
+        add_walls(g, 900);
         break;
     }
 }
 
 static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1, 60, 3, 3, 8, 8, 1,
-                                    6, 28, 5, 12, 3, 70, 2, 24, 6, 10 };
+                                    6, 28, 5, 12, 3, 70, 2, 24, 6, 10, 18 };
 
 /* Where the four start: x, and a height to look for ground from. */
 static const float SPAWN[NSTAGES][NPLAYERS][2] = {
@@ -439,6 +445,7 @@ static void new_round(Game *g)
     g->over_t = 0;
     g->round_t = 0;
     g->ev_at = 0;
+    memset(&g->box, 0, sizeof(g->box));
     g->drg_hp = g->drg_hurt = 0;
     if (g->shuffle && game_rand(g, 3) != 0) {
         g->ev_at = 420 + game_rand(g, 480);
@@ -449,6 +456,14 @@ static void new_round(Game *g)
     memset(g->splat, 0, sizeof(g->splat));
     g->winner = -1;
     g->round++;
+    if (g->shuffle && g->round % BOX_EVERY == 0) {
+        static const float AT[5] = { 0, -200, 200, -450, 450 };
+        int k5;
+        for (k5 = 0; k5 < 5 && game_floor_below(g, AT[k5], -450) >= KILL_Y; k5++) ;
+        g->box.x = AT[k5 < 5 ? k5 : 0];
+        g->box.y = -520;
+        g->box.state = 1;
+    }
 }
 
 void game_next_round(Game *g) { new_round(g); }
@@ -1418,6 +1433,7 @@ static void knock_crate(Game *g, int i, float vx, float vy, int dmg);
 static void melee(Game *g, int who);
 static void hurt_snake(Game *g, Snake *s, int dmg);
 static void hurt_dragon(Game *g, int dmg);
+static void nova_burst(Game *g, float x, float y, int owner);
 static int body_hit(const Player *pl, float x, float y, float r);
 static void damage(Game *g, int victim, int dmg, float ix, float iy);
 
@@ -1629,7 +1645,7 @@ static void fire(Game *g, int who)
             b->dmg = w == W_SHOTGUN ? 13 : w == W_SWARM ? 9 : w == W_FLAMER ? 1 :
                      w == W_REVOLVER ? 42 : w == W_M4 ? 9 : w == W_RIFLE ? 58 : w == W_PLASMA ? 15 : w == W_SMG ? 9 : w == W_PISTOL ? 27 :
                      w == W_MINIGUN ? 7 : w == W_SNIPER ? 85 : w == W_BOUNCE ? 24 : 0;
-            b->kind = rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
+            b->kind = w == W_NOVA ? B_NOVA : rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
                       w == W_SNAKE ? B_SNAKE : w == W_HOLE ? B_HOLE :
                       w == W_BOUNCE ? B_BOUNCE : w == W_BIGSNAKE ? B_BIGSNAKE :
                       w == W_FLAMER ? B_FLAME : B_LEAD;
@@ -1647,7 +1663,7 @@ static void fire(Game *g, int who)
     if (rocket || w == W_GRENADE || w == W_SNIPER || w == W_SHOTGUN)
         emit(g, FX_SMOKE, mx, my, 0x008890A8u, rocket ? 6 : 3, 2.0f, 11.0f, 30);
     emit(g, FX_SQUARE, pl->x, pl->y - 80, 0x00D9A441u, 1, 5.0f, 3.0f, 40);  /* casing */
-    g->sfx |= w == W_REVOLVER || w == W_RIFLE ? SFX_SNIPER : w == W_M4 || w == W_SMG || w == W_MINIGUN ? SFX_RIFLE :
+    g->sfx |= w == W_NOVA ? SFX_LASER : w == W_REVOLVER || w == W_RIFLE ? SFX_SNIPER : w == W_M4 || w == W_SMG || w == W_MINIGUN ? SFX_RIFLE :
               w == W_SWARM ? SFX_SHOTGUN : w == W_PLASMA ? SFX_LASER : w == W_FLAMER ? SFX_HISS :
               w == W_SHOTGUN || rocket ? SFX_SHOTGUN :
               w == W_PISTOL ? SFX_SMG : w == W_SNIPER ? SFX_SNIPER :
@@ -1679,7 +1695,7 @@ static void fire(Game *g, int who)
         pl->old[P_CHEST].x += pl->ax * kick * 0.7f;
         pl->old[P_HEAD].x += pl->ax * kick * 0.7f;
     }
-    pl->cooldown = w == W_DRAGON ? 16 : w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
+    pl->cooldown = w == W_NOVA ? 18 : w == W_DRAGON ? 16 : w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
                    w == W_REVOLVER ? 24 : w == W_M4 ? 6 : w == W_RIFLE ? 40 : w == W_FLAMER ? 3 :
                    w == W_PLASMA ? 8 : w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
                    w == W_PISTOL ? 14 : w == W_MINIGUN ? 3 : w == W_SNIPER ? 48 :
@@ -2110,7 +2126,7 @@ static void update_bullets(Game *g)
                     Player *v = &g->pl[j];
                     if (!v->dead && v->hp > b->dmg) { v->hp -= b->dmg; v->hurt_t = 2; }
                     else if (!v->dead) damage(g, j, b->dmg, b->vx * 0.3f, -5.0f);
-                } else if (b->kind != B_ROCKET) {
+                } else if (b->kind != B_ROCKET && b->kind != B_NOVA) {
                     impact(g, b->x, b->y, g->pl[j].color);
                     if (!g->pl[j].dead) g->freeze = 3;
                     damage(g, j, b->dmg, b->vx * 0.45f, b->vy * 0.3f - 5.0f);
@@ -2120,7 +2136,7 @@ static void update_bullets(Game *g)
                 Vec d = game_dragon(g);
                 if (fabsf(b->x - d.x) < 90 && fabsf(b->y - d.y) < 52) {
                     hit = 1;
-                    if (b->kind != B_ROCKET) hurt_dragon(g, b->dmg);
+                    if (b->kind != B_ROCKET) hurt_dragon(g, b->kind == B_NOVA ? 50 : b->dmg);
                     else hurt_dragon(g, 70);
                 }
             }
@@ -2162,6 +2178,7 @@ static void update_bullets(Game *g)
                 }
             if (hit) {
                 if (b->kind == B_ROCKET) explode(g, b->x, b->y, b->owner);
+                else if (b->kind == B_NOVA) nova_burst(g, b->x, b->y, b->owner);
                 else emit(g, FX_SPARK, b->x, b->y, 0x00FFF3A8u, 6, 8.0f, 2.0f, 10);
                 b->life = 0;
             }
@@ -2250,6 +2267,72 @@ static void update_event(Game *g)
     }
 }
 
+/* The mystery box: hit it, it shuffles, and out comes anything from a
+   pistol to the Nova. */
+static void update_box(Game *g)
+{
+    int i;
+    float floor;
+    if (!g->box.state) return;
+    floor = game_floor_below(g, g->box.x, g->box.y - 30);
+    g->box.vy = fminf(g->box.vy + 0.35f, 8.0f);
+    g->box.y += g->box.vy;
+    if (g->box.y >= floor && floor < KILL_Y) {
+        if (g->box.vy > 4) { g->sfx |= SFX_SMASH; g->shake = 6; }
+        g->box.y = floor;
+        g->box.vy = 0;
+    }
+    if (g->box.y > KILL_Y) { g->box.state = 0; return; }
+    if (g->box.state == 1) {
+        if (g->over_t) return;
+        for (i = 0; i < NPLAYERS; i++) {
+            const Player *p = &g->pl[i];
+            if (p->dead || p->out || p->ragdoll || (p->punch_t <= 0 && p->dash_t <= 0 && p->flash_t <= 0))
+                continue;
+            if (fabsf(p->x - g->box.x) > 75 || fabsf(p->y - g->box.y) > 70) continue;
+            g->box.state = 2;
+            g->box.t = 0;
+            i = game_rand(g, 100);      /* what is inside is settled now */
+            g->box.roll = i < 45 ? W_NOVA : i < 65 ? W_PISTOL : W_PISTOL + game_rand(g, W_DRAGON - W_PISTOL);
+            g->sfx |= SFX_SMASH;
+            break;
+        }
+    } else {
+        if (++g->box.t % 8 == 0 && g->box.t < ROLL_TIME - 20) g->sfx |= SFX_BEEP;
+        if (g->box.t >= ROLL_TIME) {
+            for (i = 0; i < MAX_DROPS - 1; i++)
+                if (g->drop[i].type == W_NONE) break;
+            g->drop[i].type = W_NONE;
+            add_drop(g, g->box.roll, AMMO[g->box.roll], g->box.x, g->box.y - 70, 0, -6);
+            emit(g, FX_SMOKE, g->box.x, g->box.y - 30, 0x00604080u, 14, 3.0f, 18.0f, 34);
+            ring(g, g->box.x, g->box.y - 40, 90, 0x00C060FFu);
+            g->sfx |= SFX_PICKUP | SFX_ZAP;
+            g->box.state = 0;
+        }
+    }
+}
+
+/* The Nova's orb bursts into violet light: hurts all nearby but its owner. */
+static void nova_burst(Game *g, float x, float y, int owner)
+{
+    int i;
+    for (i = 0; i < NPLAYERS; i++) {
+        Player *p = &g->pl[i];
+        float dx = p->p[P_CHEST].x - x, dy = p->p[P_CHEST].y - y;
+        if (i == owner || p->out || dx * dx + dy * dy > 120.0f * 120.0f) continue;
+        damage(g, i, 48, dx > 0 ? 11.0f : -11.0f, -12.0f);
+    }
+    for (i = 0; i < g->nsnakes; i++)
+        if (fabsf(g->snake[i].x - x) < 120 && fabsf(g->snake[i].y - y) < 120)
+            hurt_snake(g, &g->snake[i], 48);
+    ring(g, x, y, 120, 0x00C060FFu);
+    ring(g, x, y, 70, 0x0060F0FFu);
+    emit(g, FX_SPARK, x, y, 0x00E0A0FFu, 22, 12.0f, 3.0f, 20);
+    emit(g, FX_GLOW, x, y, 0x009030FFu, 1, 0.1f, 80.0f, 18);
+    if (g->shake < 9) g->shake = 9;
+    g->sfx |= SFX_ZAP;
+}
+
 static void update_drops(Game *g)
 {
     int i, j, k;
@@ -2259,7 +2342,7 @@ static void update_drops(Game *g)
         int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
         for (i = 0; i < n; i++) {
             int type = W_PISTOL + game_rand(g, NWEAPONS - 1);
-            if (type == W_DRAGON) type = W_ROCKET;   /* only a dragon carries it */
+            if (type >= W_DRAGON) type = W_ROCKET;    /* prizes are never just lying about */
             if (type == W_HOLE && game_rand(g, 2)) type = W_SWORD;
             if (type == W_BIGSNAKE && game_rand(g, 2)) type = W_PISTOL;
             add_drop(g, type, AMMO[type],
@@ -2696,6 +2779,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     update_bullets(g);
     update_drops(g);
     update_event(g);
+    update_box(g);
     update_laser(g);
     update_snakes(g);
     update_lava(g);
