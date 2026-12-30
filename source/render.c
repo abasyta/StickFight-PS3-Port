@@ -1936,17 +1936,48 @@ void render_figure(const Surface *s, float x, float y, float k, uint32_t color,
     draw_player(s, &pl, &c, -1, -2);
 }
 
+void draw_quad(const Surface *s, const Vec v[4], uint32_t c);
+
+/* His mark: a horned dragon mask in purple on black. */
+static void emblem(const Surface *s, float cx, float cy, float u)
+{
+    static const signed char Q[][9] = {     /* four corners, then the shade */
+        { -10,-40, -86,-122, -92,-122, -40,-26, 0 },    /* great horns */
+        { -40,-26, -92,-122, -74,-52, -52,-14, 1 },
+        { -52,-14, -112,-34, -70,2, -50,8, 0 },         /* side fins */
+        { 0,-58, -18,-36, 0,-16, 0,-58, 0 },            /* crest */
+        { -14,-34, -54,-16, -42,6, 0,-10, 1 },          /* brow */
+        { -54,-16, -50,30, -24,44, -20,4, 0 },          /* cheek */
+        { -20,0, -26,46, 0,92, 0,-10, 0 },              /* snout */
+        { -44,38, -58,76, -22,58, -24,44, 1 },          /* jaw spikes */
+        { -44,-6, -14,6, -20,18, -38,10, 2 },           /* eyes */
+        { -12,62, -6,66, -4,76, -10,70, 2 },            /* nostrils */
+    };
+    static const uint32_t SHADE[3] = { 0x00B048F0u, 0x007820C0u, 0x000A0714u };
+    int i, j, side;
+    for (side = -1; side <= 1; side += 2)
+        for (i = 0; i < 10; i++) {
+            Vec v[4];
+            for (j = 0; j < 4; j++) {
+                v[j].x = cx + side * Q[i][j * 2] * u;
+                v[j].y = cy + Q[i][j * 2 + 1] * u;
+            }
+            draw_quad(s, v, SHADE[(int)Q[i][8]]);
+        }
+}
+
 /* The maker's screen: his name, and a fighter waving hello. */
 void render_splash(const Surface *s, int t)
 {
     float k = s->h / 720.0f;
     float in = t < 40 ? 1.0f - (1.0f - t / 40.0f) * (1.0f - t / 40.0f) : 1.0f;
-    int x0 = (s->w - (int)(NAME_W * k)) / 2, y0 = (int)((300 + (1 - in) * 80) * k), x, y;
+    int x0 = (s->w - (int)(NAME_W * k)) / 2, y0 = (int)((462 + (1 - in) * 80) * k), x, y;
     int fade = t < 30 ? t * 256 / 30 : t > SPLASH_TIME - 30 ? (SPLASH_TIME - t) * 256 / 30 : 256;
     int half = (int)(360 * k * in);
     fill_rect(s, 0, 0, s->w, s->h, 0x000A0714u);
-    fill_rect(s, s->w / 2 - half, (int)(268 * k), s->w / 2 + half, (int)(274 * k), 0x00E8456Au);
-    fill_rect(s, s->w / 2 - half, (int)(456 * k), s->w / 2 + half, (int)(462 * k), 0x00E8456Au);
+    emblem(s, s->w * 0.5f, 225 * k, 1.75f * k * (0.6f + 0.4f * in));
+    fill_rect(s, s->w / 2 - half, (int)(428 * k), s->w / 2 + half, (int)(433 * k), 0x008A30D0u);
+    fill_rect(s, s->w / 2 - half, (int)(590 * k), s->w / 2 + half, (int)(595 * k), 0x008A30D0u);
     for (y = 0; y < (int)(NAME_H * k); y++)
         for (x = 0; x < (int)(NAME_W * k); x++) {
             int a = name_alpha[(int)(y / k) * NAME_W + (int)(x / k)];
@@ -1955,7 +1986,7 @@ void render_splash(const Surface *s, int t)
                 s->px[(long)(y0 + y) * s->w + x0 + x] = (uint32_t)v << 16 | (uint32_t)v << 8 | (uint32_t)v;
             }
         }
-    draw_text(s, s->w / 2, (int)(510 * k), (int)(4 * k), "PRESENTS", 0x00FFD83Du);
+    draw_text(s, s->w / 2, (int)(630 * k), (int)(4 * k), "PRESENTS", 0x00FFD83Du);
     if (fade < 256)
         for (y = 0; y < s->h; y++) {
             uint32_t *row = s->px + (long)y * s->w;
