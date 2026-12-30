@@ -121,6 +121,7 @@ typedef struct {
         int think_t, target, fetch, skip, skip_t, chase_t;
         int see_t, burst_t, rest_t, stuck_t, unstick_t, way;
         float last_x, aim, miss;
+        int dir, hold_t, hop_t;     /* committed heading; pause between hops */
     } mind[NPLAYERS];
     int shuffle, bag_at, bag[NSTAGES];  /* stages come in a new order each time */
     float tilt, tilt_v;             /* the ship's roll (rise per unit of x) */
@@ -139,6 +140,8 @@ typedef struct {
     struct { float x0, y0, x1, y1; int t; } beam;         /* laser rifle flash */
     struct { float x, y; int t; } fuse[MAX_FUSES];        /* TNT about to go off */
     float lava;                     /* height of the lava surface */
+    float ko_x, ko_y;               /* where the latest one fell */
+    int ev, ev_at, ev_dir;          /* mid-round event; 0 = none this round */
     unsigned int sfx;               /* sounds to start this frame */
 } Game;
 
@@ -153,6 +156,7 @@ void game_room_update(Game *g, const Input *in);
 void game_start(Game *g, int fighters, const int color[NPLAYERS]);
 void game_next_round(Game *g);
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h);
+Vec game_dragon(const Game *g);
 void game_pose(const Player *pl, Vec out[NPOINTS]);
 float game_floor_below(const Game *g, float x, float y);
 int game_wall_beside(const Game *g, const Player *pl);
@@ -163,6 +167,9 @@ void bot_think(Game *g, int me, Input *out);
 #define BALL_R      200.0f
 #define BALL_FIRST  420           /* about seven seconds into the round */
 #define GROUND_Y    300.0f
+#define KO_SLOW     32              /* steps played at a third speed */
+enum { EV_WEAPONS, EV_SNAKES, EV_DRAGON, NEVENTS };
+#define DRAGON_TIME 360
 #define SUDDEN_DEATH 1800          /* then lasers come on every stage */
 #define COUNT_STEP 32
 #define LASER_WARN 90

@@ -6,6 +6,8 @@
 typedef struct { uint32_t *px; int w, h; } Surface;
 
 void render_game(const Surface *s, const Game *g);
+#define SPLASH_TIME 210             /* frames the maker's screen stays */
+void render_splash(const Surface *s, int t);
 void render_room(const Surface *s, const Game *g, const Camera *cam);
 void render_actor(const Surface *s, const Game *g, const Camera *cam);
 void render_figure(const Surface *s, float x, float y, float k, uint32_t color,

@@ -228,6 +228,7 @@ int main(void)
     memset(buf[1], 0, w * h * sizeof(u32));
     flip(ctx, 1);
     last = sysGetSystemTime();
+    int splash = SPLASH_TIME;           /* who made this */
 
     while (running) {
         Surface s;
@@ -250,6 +251,11 @@ int main(void)
             memcpy(menu.plugged, plugged, sizeof(plugged));
             read_pads(in, was == SCREEN_GAME ? &game : NULL, menu.human);
             sfx = 0;
+            if (splash > 0) {
+                splash = mi.ok || mi.start ? 0 : splash - steps;
+                memset(&mi, 0, sizeof(mi));
+                steps = 0;
+            }
             for (k = 0; k < steps && menu.screen != SCREEN_QUIT; k++) {
                 was = menu.screen;
                 sfx |= menu_update(&menu, &mi, &in[0], &game);
@@ -271,6 +277,7 @@ int main(void)
             if (menu.screen == SCREEN_GAME || menu.screen == SCREEN_PAUSE)
                 render_game(&s, &game);
             menu_render(&s, &menu, &game);
+            if (splash > 0) render_splash(&s, SPLASH_TIME - splash);
         }
 
         wait_flip();

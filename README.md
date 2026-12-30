@@ -42,3 +42,5 @@ Install `StickArena-buildN.pkg` from USB; `-HEN-alt.pkg` is a second
 runtime for consoles where the first one shows a black screen.
 
 Sounds and music are synthesized by `tools/gen_audio.py` (output in `data/`).
+
+Fonts in tools/fonts/ (Black Ops One, Cairo) are under the SIL Open Font License. Sound recordings: see tools/sfx/CREDITS.md.

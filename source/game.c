@@ -438,6 +438,12 @@ static void new_round(Game *g)
     g->lava = 640.0f;
     g->over_t = 0;
     g->round_t = 0;
+    g->ev_at = 0;
+    if (g->shuffle && game_rand(g, 3) != 0) {
+        g->ev_at = 420 + game_rand(g, 480);
+        g->ev = game_rand(g, NEVENTS);
+        g->ev_dir = game_rand(g, 2) ? 1 : -1;
+    }
     g->count = 3 * COUNT_STEP + SLIDE;
     memset(g->splat, 0, sizeof(g->splat));
     g->winner = -1;
@@ -1393,6 +1399,7 @@ static void damage(Game *g, int victim, int dmg, float ix, float iy)
     if (b->hp <= 0) {
         b->hp = 0;
         b->dead = 1;
+        g->ko_x = b->p[P_CHEST].x; g->ko_y = b->p[P_CHEST].y;
         splat(g, victim, b->p[P_CHEST].x, b->p[P_CHEST].y, ix, iy - 6, 0);
         shove_body(b, ix * 0.6f, iy * 0.6f - 3);
         burst(g, b->x, b->y - 60, b->color, 46, 11.0f);
@@ -2152,6 +2159,45 @@ static void update_bullets(Game *g)
     }
 }
 
+/* Something silly in the middle of a round. */
+static void update_event(Game *g)
+{
+    int t;
+    if (!g->ev_at || g->over_t || g->round_t < g->ev_at) return;
+    t = g->round_t - g->ev_at;
+    if (t == 0) { g->sfx |= SFX_RUMBLE; g->shake = 10; }
+    if (g->ev == EV_WEAPONS && t < 110 && t % 14 == 0)
+        add_drop(g, W_PISTOL + game_rand(g, W_SWORD - W_PISTOL + 1), 6,
+                 (float)(game_rand(g, 1200) - 600), -520, (float)(game_rand(g, 5) - 2), 2);
+    if (g->ev == EV_SNAKES && t < 150 && t % 16 == 0) {
+        Snake *s = add_snake(g, (float)(game_rand(g, 1200) - 600), -480, -1, 480);
+        if (s) s->vy = 2;
+    }
+    if (g->ev == EV_DRAGON && t > 40 && t < DRAGON_TIME - 40 && t % 80 < 40 && t % 3 == 0) {
+        Vec d = game_dragon(g);
+        int i;
+        for (i = 0; i < MAX_BULLETS; i++) {
+            Bullet *b = &g->bullet[i];
+            if (b->life > 0) continue;
+            b->x = d.x + g->ev_dir * 70; b->y = d.y + 12;
+            b->vx = g->ev_dir * 7.0f + (game_rand(g, 7) - 3) * 0.6f;
+            b->vy = 13.0f;
+            b->life = 26; b->dmg = 3; b->owner = -1; b->kind = B_FLAME;
+            break;
+        }
+        if (t % 12 == 0) g->sfx |= SFX_HISS;
+    }
+}
+
+Vec game_dragon(const Game *g)
+{
+    int t = g->round_t - g->ev_at;
+    Vec d;
+    d.x = g->ev_dir * (-900.0f + 1800.0f * t / DRAGON_TIME);
+    d.y = -230.0f + sinf(t * 0.07f) * 28;
+    return d;
+}
+
 static void update_drops(Game *g)
 {
     int i, j, k;
@@ -2458,6 +2504,12 @@ static void update_camera(Game *g, int sw, int sh)
         x0 = fminf(x0, x); x1 = fmaxf(x1, x);
         y0 = fminf(y0, y); y1 = fmaxf(y1, y);
     }
+    if (g->over_t > 0 && g->over_t < KO_SLOW) {     /* close in on the last blow */
+        g->cam.x += (clampf(g->ko_x, -800, 800) - g->cam.x) * 0.16f;
+        g->cam.y += (clampf(g->ko_y, -380, 300) - g->cam.y) * 0.16f;
+        g->cam.zoom += (1.35f * base - g->cam.zoom) * 0.12f;
+        return;
+    }
     if (x0 > x1) return;
     if (g->stage == STAGE_SPIKES) y0 = fminf(y0, -370);     /* the whole tree */
     if (g->stage == STAGE_CAVE) y0 = fminf(y0, -170);       /* the stalactites */
@@ -2538,7 +2590,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     /* hit-stop: a few still frames make a blow feel heavy */
     if (g->freeze > 0) { g->freeze--; g->shake *= 0.93f; return; }
     /* slow motion on the blow that ends the round */
-    if (g->over_t > 0 && g->over_t < 45 && (g->frame & 1)) return;
+    if (g->over_t > 0 && g->over_t < KO_SLOW && g->frame % 3) return;
 
     update_world(g);
 
@@ -2584,6 +2636,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     check_punches(g);
     update_bullets(g);
     update_drops(g);
+    update_event(g);
     update_laser(g);
     update_snakes(g);
     update_lava(g);
@@ -2615,6 +2668,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             pl->dead = 1;
             pl->hp = 0;
             pl->ragdoll = 1;
+            g->ko_x = pl->x; g->ko_y = KILL_Y - 160;
             splat(g, i, pl->x, KILL_Y, -pl->x * 0.02f, -16, 1);
             g->sfx |= SFX_SMASH;
             g->shake = 12;

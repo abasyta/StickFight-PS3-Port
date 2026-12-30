@@ -100,8 +100,6 @@ void bot_think(Game *g, int me, Input *out)
         if (fabsf(dx) < 150) out->move = dx > 0 ? -1.0f : 1.0f;
         else if (fabsf(dx) < 380) out->move = 0;
     }
-    if (p->grounded && (game_rand(g, 220) == 0)) out->jump = !p->prev_jump;  /* restless */
-
     if (g->frame % 45 == (uint32_t)me) {        /* pacing on the spot? */
         if (out->move != 0 && fabsf(p->x - g->mind[me].last_x) < 30) {
             g->mind[me].unstick_t = 25 + game_rand(g, 30);
@@ -136,6 +134,21 @@ void bot_think(Game *g, int me, Input *out)
     }
     if (p->grounded && out->move != 0 && fabsf(p->vx) < 0.5f && game_rand(g, 6) == 0)
         out->jump = !p->prev_jump;      /* something in the way */
+
+    /* stick to a decision: no twitching left and right, no endless hopping */
+    if (g->mind[me].hold_t > 0) g->mind[me].hold_t--;
+    if (g->mind[me].hop_t > 0) g->mind[me].hop_t--;
+    if (out->move != 0) {
+        int d = out->move > 0 ? 1 : -1;
+        if (d != g->mind[me].dir) {
+            if (g->mind[me].hold_t == 0) { g->mind[me].dir = d; g->mind[me].hold_t = 28; }
+            else out->move = 0;             /* wait, do not turn yet */
+        }
+    }
+    if (p->grounded && out->jump) {
+        if (g->mind[me].hop_t > 0) out->jump = 0;
+        else g->mind[me].hop_t = 40;
+    }
 
     /* gaps: jump them if there is ground beyond, otherwise stay put */
     if (p->grounded && out->move != 0) {

@@ -3,6 +3,7 @@
 #include <string.h>
 #include "render.h"
 #include "font_data.h"
+#include "name_data.h"
 
 static void fill_rect(const Surface *s, int x0, int y0, int x1, int y1, uint32_t c)
 {
@@ -1927,6 +1928,33 @@ void render_figure(const Surface *s, float x, float y, float k, uint32_t color,
     draw_player(s, &pl, &c, -1, -2);
 }
 
+/* The maker's screen: his name, and a fighter waving hello. */
+void render_splash(const Surface *s, int t)
+{
+    float k = s->h / 720.0f;
+    int x0 = (s->w - (int)(NAME_W * k)) / 2, y0 = (int)(430 * k), x, y;
+    int fade = t < 30 ? t * 256 / 30 : t > SPLASH_TIME - 30 ? (SPLASH_TIME - t) * 256 / 30 : 256;
+    fill_rect(s, 0, 0, s->w, s->h, 0x000A0714u);
+    soft_disc(s, s->w * 0.5f, 250 * k, 230 * k, 0x005040B0u, 110, 1);
+    render_figure(s, s->w * 0.5f, 360 * k, k * 3.2f, 0x00FF5C57u, 2, 1, t * 0.08f);
+    for (y = 0; y < (int)(NAME_H * k); y++)
+        for (x = 0; x < (int)(NAME_W * k); x++) {
+            int a = name_alpha[(int)(y / k) * NAME_W + (int)(x / k)];
+            if (a && y0 + y < s->h && x0 + x >= 0 && x0 + x < s->w) {
+                int v = 0x0A + ((0xF5 * a) >> 8);
+                s->px[(long)(y0 + y) * s->w + x0 + x] = (uint32_t)v << 16 | (uint32_t)v << 8 | (uint32_t)v;
+            }
+        }
+    draw_text(s, s->w / 2, (int)(600 * k), (int)(3 * k), "PRESENTS", 0x00FFD83Du);
+    if (fade < 256)
+        for (y = 0; y < s->h; y++) {
+            uint32_t *row = s->px + (long)y * s->w;
+            for (x = 0; x < s->w; x++)
+                row[x] = ((((row[x] & 0x00FF00FFu) * fade) >> 8) & 0x00FF00FFu) |
+                         ((((row[x] & 0x0000FF00u) * fade) >> 8) & 0x0000FF00u);
+        }
+}
+
 /* The menu room: one quiet colour lit from the middle, big soft shapes
    drifting through it, and a solid ledge. */
 static void paint_room(const Surface *s, int hz)
@@ -2105,6 +2133,27 @@ static void text(const Surface *s, int cx, int y, int px, const char *str, uint3
     draw_text(s, cx, y, px, str, c);
 }
 
+/* A round, friendly-looking menace: wings, long neck, a big mouth. */
+static void draw_dragon(const Surface *s, const Game *g, const Camera *c)
+{
+    Vec d = game_dragon(g);
+    float f = (float)g->ev_dir, flap = sinf(g->frame * 0.22f) * 46;
+    int i;
+    for (i = 0; i < 9; i++)                                 /* tail */
+        world_disc(s, c, d.x - f * (50 + i * 19), d.y + sinf(g->frame * 0.12f - i * 0.6f) * i * 3,
+                   24.0f - i * 2.2f, 0x00338A48u);
+    triangle(s, c, d.x - f * 30, d.y, d.x + f * 30, d.y - 6, d.x - f * 70, d.y - 50 - flap, 0x001F5C34u);
+    world_disc(s, c, d.x, d.y, 38, 0x0047B85Cu);
+    world_disc(s, c, d.x + f * 4, d.y + 10, 25, 0x00E8D880u);
+    world_disc(s, c, d.x + f * 36, d.y - 14, 23, 0x0047B85Cu);
+    world_disc(s, c, d.x + f * 60, d.y - 20, 27, 0x0047B85Cu);        /* head */
+    world_disc(s, c, d.x + f * 85, d.y - 12, 15, 0x0047B85Cu);
+    triangle(s, c, d.x + f * 44, d.y - 42, d.x + f * 60, d.y - 42, d.x + f * 36, d.y - 70, 0x00F0E8D0u);
+    world_disc(s, c, d.x + f * 66, d.y - 28, 9, 0x00FFFFFFu);
+    world_disc(s, c, d.x + f * 69, d.y - 27, 4, 0x00101018u);
+    triangle(s, c, d.x - f * 14, d.y - 8, d.x + f * 26, d.y - 4, d.x - f * 30, d.y - 70 - flap, 0x0062D878u);
+}
+
 void render_game(const Surface *s, const Game *g)
 {
     Camera c = g->cam;
@@ -2177,6 +2226,10 @@ void render_game(const Surface *s, const Game *g)
         if (g->over_t <= WIN_HOLD || !g->pl[i].dead)
             draw_player(s, &g->pl[i], cam, i, leader);
 
+    if (g->ev_at && g->ev == EV_DRAGON && g->round_t > g->ev_at &&
+        g->round_t < g->ev_at + DRAGON_TIME && g->over_t <= WIN_HOLD)
+        draw_dragon(s, g, cam);
+
     if (g->beam.t > 0) {                            /* laser rifle */
         float w = g->beam.t * 1.1f;
         world_line(s, cam, g->beam.x0, g->beam.y0, g->beam.x1, g->beam.y1, w, 0x0018A8D0u);
@@ -2188,7 +2241,7 @@ void render_game(const Surface *s, const Game *g)
         const Bullet *b = &g->bullet[i];
         if (b->life <= 0) continue;
         if (b->kind == B_FLAME) {           /* young flame is bright, old is smoke-red */
-            int age = 18 - b->life;
+            int age = b->life < 18 ? 18 - b->life : 0;
             float r = (7.0f + age * 1.3f) * PS;
             if ((i & 1) == 0)
                 glow(s, cam, b->x, b->y, r * 1.8f, 0x00FF5010u, 120);
@@ -2334,11 +2387,23 @@ void render_game(const Surface *s, const Game *g)
         };
         draw_text(s, s->w / 2, s->h / 24, s->h / 180, NAME[g->stage], 0x00E8ECF8u);
     }
-    if (g->over_t > 8 && g->over_t <= WIN_HOLD + SLIDE && g->winner >= 0) {
+    if (g->ev_at && g->over_t == 0 && g->round_t >= g->ev_at && g->round_t < g->ev_at + 100 &&
+        (g->round_t / 8) % 4) {
+        static const char *const EVENT[NEVENTS] = { "WEAPON RAIN!", "SNAKE RAIN!", "DRAGON!" };
+        draw_text(s, s->w / 2, s->h / 4, s->h / 80, EVENT[g->ev], 0x00FFD83Du);
+    }
+    if (g->over_t > 0 && g->over_t < KO_SLOW) {         /* cinema bars */
+        int bar = s->h * (g->over_t < 8 ? g->over_t : 8) / 80;
+        fill_rect(s, 0, 0, s->w, bar, 0);
+        fill_rect(s, 0, s->h - bar, s->w, s->h, 0);
+        draw_text(s, s->w / 2, s->h * 72 / 100, s->h / 50 + (g->over_t < 6 ? 6 - g->over_t : 0),
+                  "K.O!", 0x00FF5040u);
+    }
+    if (g->over_t >= KO_SLOW && g->over_t <= WIN_HOLD + SLIDE && g->winner >= 0) {
         static const char *const PRAISE[4] = {
             "LEGENDARY!", "TOO EASY!", "UNTOUCHABLE!", "STICKTASTIC!"
         };
-        int big = s->h / 55, t = g->over_t - 8;         /* slams in, settles */
+        int big = s->h / 55, t = g->over_t - KO_SLOW;        /* slams in, settles */
         int px = t < 8 ? big + (8 - t) : big;
         draw_text(s, s->w / 2, s->h / 3, px, PRAISE[g->praise], g->pl[g->winner].color);
     }

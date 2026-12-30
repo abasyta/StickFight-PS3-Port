@@ -138,33 +138,35 @@ for bar in range(BARS):
             put(at, drive(lowpass(note, .22 if bar < 8 else .4), 2.2), .3)
 save('music', lowpass(song, .75))
 
-# The wardrobe tune: soft mallets over a warm bass, unhurried and a bit cheeky.
-BPM = 92
+# The wardrobe tune: a bouncy funk strut. Kick and clap, popping bass,
+# off-beat stabs and a cheeky lead.
+BPM = 114
 STEP = int(R * 60 / BPM / 4)
 song = [0.0] * (STEP * 16 * 8)
 
-def mallet(n, sec=.55):
+def pluck(n, sec, bright, decay=5):
     f = hz(n)
-    return synth(sec, lambda t, x: (math.sin(2 * math.pi * f * t) * math.exp(-4 * x) +
-                 .25 * math.sin(2 * math.pi * f * 4 * t) * math.exp(-14 * x)) * min(1, t * 300) * (1 - x))
+    w = synth(sec, lambda t, x: (2 * ((t * f) % 1) - 1) * math.exp(-decay * x) * min(1, t * 400) * (1 - x))
+    return lowpass(w, bright)
 
-def warm(n, sec=.6):
-    f = hz(n)
-    return synth(sec, lambda t, x: math.sin(2 * math.pi * f * t) * min(1, t * 80) * (1 - x))
-
-CHORDS = [(48, (64, 67, 71)), (45, (64, 69, 72)), (50, (65, 69, 72)), (43, (65, 67, 71))]
-TUNE = [(76, 79, 0, 81, 79, 0, 76, 0), (72, 0, 76, 0, 81, 0, 79, 76),
-        (77, 81, 0, 84, 81, 0, 77, 0), (79, 0, 77, 74, 0, 71, 74, 0)]
-shaker = [a - b for a, b in zip(*(lambda n: (n, lowpass(n, .4)))(burst(.05, 7, 1)))]
+clap = [a - b for a, b in zip(*(lambda n: (lowpass(n, .5), lowpass(n, .08)))(
+        synth(.16, lambda t, x: noise() * (1 if t < .03 and int(t * 190) % 2 == 0 else math.exp(-9 * x)))))]
+ROOTS = [40, 40, 45, 47]
+CHORD = [(64, 67, 71), (64, 67, 74), (64, 69, 72), (66, 69, 75)]
+BASS = {0: 0, 3: 12, 6: 0, 7: 10, 10: 7, 12: 12, 14: 10}
+LEAD = [{0: 76, 3: 79, 6: 83, 8: 81, 11: 79}, {2: 76, 4: 74, 6: 76, 10: 71, 12: 74},
+        {0: 81, 3: 84, 6: 81, 8: 79, 11: 76}, {0: 78, 2: 81, 4: 83, 8: 87, 10: 83, 12: 81, 14: 78}]
 for bar in range(8):
-    root, chord = CHORDS[bar % 4]
+    b = bar % 4
     for s in range(16):
-        at = (bar * 16 + s) * STEP
-        if s in (0, 8): put(at, warm(root), .5)
-        if s == 11: put(at, warm(root + 7, .3), .3)
-        if s in (4, 12):
-            for n in chord: put(at, mallet(n, .4), .09)
-        if s % 4 == 2: put(at, shaker, .07)
-        if s % 2 == 0 and TUNE[bar % 4][s // 2] and (bar >= 4 or bar % 2 == 0):
-            put(at, mallet(TUNE[bar % 4][s // 2]), .28)
+        at = (bar * 16 + s) * STEP + (STEP // 5 if s % 2 else 0)     # swing
+        if s in (0, 7, 8, 10): put(at, kick, .75)
+        if s in (4, 12): put(at, clap, .8)
+        put(at, hat, .16 if s % 4 == 2 else .07)
+        if s in BASS: put(at, drive(pluck(ROOTS[b] + BASS[s], .24, .16, 3), 2.0), .42)
+        if s in (2, 6, 11):
+            for n in CHORD[b]: put(at, pluck(n, .11, .45), .1)
+        if bar >= 2 and s in LEAD[b]: put(at, pluck(LEAD[b][s], .26, .35, 3), .24)
+    if bar == 7:
+        for s in (12, 13, 14, 15): put((bar * 16 + s) * STEP, tom, .5)
 save('calm', song)
