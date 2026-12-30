@@ -32,7 +32,7 @@ enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
 enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE,
        W_SWORD, W_SPEAR, W_HOLE, W_MINIGUN, W_SNIPER, W_LASER, W_BOUNCE, W_HAMMER,
        W_BIGSNAKE, W_REVOLVER, W_M4, W_RIFLE, W_STICK, W_CLUSTER, W_FLAMER,
-       W_CANNON, W_PLASMA, W_SWARM, NWEAPONS };
+       W_CANNON, W_PLASMA, W_SWARM, W_DRAGON, NWEAPONS };
 enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME };
 #define IS_LOB(k) ((k) == B_GRENADE || (k) == B_SNAKE || (k) == B_HOLE || (k) == B_BIGSNAKE)
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
@@ -142,6 +142,7 @@ typedef struct {
     float lava;                     /* height of the lava surface */
     float ko_x, ko_y;               /* where the latest one fell */
     int ev, ev_at, ev_dir;          /* mid-round event; 0 = none this round */
+    int drg_hp, drg_hurt;
     unsigned int sfx;               /* sounds to start this frame */
 } Game;
 
@@ -157,6 +158,9 @@ void game_start(Game *g, int fighters, const int color[NPLAYERS]);
 void game_next_round(Game *g);
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h);
 Vec game_dragon(const Game *g);
+int game_dragon_here(const Game *g);          /* flying and still alive */
+float game_dragon_face(const Game *g);
+int game_dragon_inhale(const Game *g);        /* warning before the fire */
 void game_pose(const Player *pl, Vec out[NPOINTS]);
 float game_floor_below(const Game *g, float x, float y);
 int game_wall_beside(const Game *g, const Player *pl);
@@ -168,8 +172,9 @@ void bot_think(Game *g, int me, Input *out);
 #define BALL_FIRST  420           /* about seven seconds into the round */
 #define GROUND_Y    300.0f
 #define KO_SLOW     32              /* steps played at a third speed */
-enum { EV_WEAPONS, EV_SNAKES, EV_DRAGON, NEVENTS };
-#define DRAGON_TIME 360
+enum { EV_SNAKES, EV_DRAGON, NEVENTS };
+#define DRAGON_TIME 720             /* one pass over and one back */
+#define DRAGON_HP   140
 #define SUDDEN_DEATH 1800          /* then lasers come on every stage */
 #define COUNT_STEP 32
 #define LASER_WARN 90

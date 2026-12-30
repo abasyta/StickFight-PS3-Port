@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders the game's lettering (Black Ops One, SIL Open Font License, in
+"""Renders the game's lettering (Knewave, SIL Open Font License, in
 tools/fonts/) into source/font_data.h: a fill plane and an outline plane,
 8-bit coverage, at two sizes."""
 import os
@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'source', 'font_data.h')
 FIRST, LAST, SS = 32, 90, 4
 
-TTF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts', 'BlackOpsOne-Regular.ttf')
+TTF = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts', 'Knewave-Regular.ttf')
 
 def glyph(ch, cap):
     size = 100

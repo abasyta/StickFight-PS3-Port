@@ -335,7 +335,7 @@ static void build_stage(Game *g)
 }
 
 static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1, 60, 3, 3, 8, 8, 1,
-                                    6, 28, 5, 12, 3, 70, 2, 24, 6 };
+                                    6, 28, 5, 12, 3, 70, 2, 24, 6, 10 };
 
 /* Where the four start: x, and a height to look for ground from. */
 static const float SPAWN[NSTAGES][NPLAYERS][2] = {
@@ -439,6 +439,7 @@ static void new_round(Game *g)
     g->over_t = 0;
     g->round_t = 0;
     g->ev_at = 0;
+    g->drg_hp = g->drg_hurt = 0;
     if (g->shuffle && game_rand(g, 3) != 0) {
         g->ev_at = 420 + game_rand(g, 480);
         g->ev = game_rand(g, NEVENTS);
@@ -1416,6 +1417,7 @@ static int push_crate(Game *g, Block *b, float dx, int depth);
 static void knock_crate(Game *g, int i, float vx, float vy, int dmg);
 static void melee(Game *g, int who);
 static void hurt_snake(Game *g, Snake *s, int dmg);
+static void hurt_dragon(Game *g, int dmg);
 static int body_hit(const Player *pl, float x, float y, float r);
 static void damage(Game *g, int victim, int dmg, float ix, float iy);
 
@@ -1580,7 +1582,7 @@ static void laser_shot(Game *g, int who, float x, float y)
 
 static float kick_shake(int weapon)
 {
-    return weapon == W_CANNON ? 16.0f : weapon == W_SWARM || weapon == W_CLUSTER ? 11.0f :
+    return weapon == W_CANNON || weapon == W_DRAGON ? 16.0f : weapon == W_SWARM || weapon == W_CLUSTER ? 11.0f :
            weapon == W_SHOTGUN || weapon == W_SNIPER ? 11.0f :
            weapon == W_ROCKET || weapon == W_LASER ? 9.0f :
            weapon == W_SMG || weapon == W_MINIGUN ? 3.0f : 5.0f;
@@ -1590,7 +1592,7 @@ static void fire(Game *g, int who)
 {
     Player *pl = &g->pl[who];
     int w = pl->weapon;
-    int rocket = w == W_ROCKET || w == W_CLUSTER || w == W_CANNON;
+    int rocket = w == W_ROCKET || w == W_CLUSTER || w == W_CANNON || w == W_DRAGON;
     int shots = w == W_SHOTGUN ? 6 : w == W_SWARM ? 11 : w == W_CLUSTER ? 3 : w == W_FLAMER ? 4 : 1;
     int i, k;
     float h = (pl->duck && pl->grounded ? 42.0f : 80.0f) * PS;
@@ -1677,7 +1679,7 @@ static void fire(Game *g, int who)
         pl->old[P_CHEST].x += pl->ax * kick * 0.7f;
         pl->old[P_HEAD].x += pl->ax * kick * 0.7f;
     }
-    pl->cooldown = w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
+    pl->cooldown = w == W_DRAGON ? 16 : w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
                    w == W_REVOLVER ? 24 : w == W_M4 ? 6 : w == W_RIFLE ? 40 : w == W_FLAMER ? 3 :
                    w == W_PLASMA ? 8 : w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
                    w == W_PISTOL ? 14 : w == W_MINIGUN ? 3 : w == W_SNIPER ? 48 :
@@ -2114,6 +2116,14 @@ static void update_bullets(Game *g)
                     damage(g, j, b->dmg, b->vx * 0.45f, b->vy * 0.3f - 5.0f);
                 }
             }
+            if (!hit && b->owner >= 0 && game_dragon_here(g)) {
+                Vec d = game_dragon(g);
+                if (fabsf(b->x - d.x) < 90 && fabsf(b->y - d.y) < 52) {
+                    hit = 1;
+                    if (b->kind != B_ROCKET) hurt_dragon(g, b->dmg);
+                    else hurt_dragon(g, 70);
+                }
+            }
             for (k = 0; k < g->nsnakes && !hit; k++) {
                 Snake *sn = &g->snake[k];
                 float wide = sn->big ? 60.0f : 24.0f, tall = sn->big ? 62.0f : 24.0f;
@@ -2159,43 +2169,85 @@ static void update_bullets(Game *g)
     }
 }
 
-/* Something silly in the middle of a round. */
-static void update_event(Game *g)
+int game_dragon_here(const Game *g)
 {
-    int t;
-    if (!g->ev_at || g->over_t || g->round_t < g->ev_at) return;
-    t = g->round_t - g->ev_at;
-    if (t == 0) { g->sfx |= SFX_RUMBLE; g->shake = 10; }
-    if (g->ev == EV_WEAPONS && t < 110 && t % 14 == 0)
-        add_drop(g, W_PISTOL + game_rand(g, W_SWORD - W_PISTOL + 1), 6,
-                 (float)(game_rand(g, 1200) - 600), -520, (float)(game_rand(g, 5) - 2), 2);
-    if (g->ev == EV_SNAKES && t < 150 && t % 16 == 0) {
-        Snake *s = add_snake(g, (float)(game_rand(g, 1200) - 600), -480, -1, 480);
-        if (s) s->vy = 2;
-    }
-    if (g->ev == EV_DRAGON && t > 40 && t < DRAGON_TIME - 40 && t % 80 < 40 && t % 3 == 0) {
-        Vec d = game_dragon(g);
-        int i;
-        for (i = 0; i < MAX_BULLETS; i++) {
-            Bullet *b = &g->bullet[i];
-            if (b->life > 0) continue;
-            b->x = d.x + g->ev_dir * 70; b->y = d.y + 12;
-            b->vx = g->ev_dir * 7.0f + (game_rand(g, 7) - 3) * 0.6f;
-            b->vy = 13.0f;
-            b->life = 26; b->dmg = 3; b->owner = -1; b->kind = B_FLAME;
-            break;
-        }
-        if (t % 12 == 0) g->sfx |= SFX_HISS;
-    }
+    int t = g->round_t - g->ev_at;
+    return g->ev_at && g->ev == EV_DRAGON && g->drg_hp > 0 && t >= 0 && t < DRAGON_TIME;
+}
+
+float game_dragon_face(const Game *g)
+{
+    return g->round_t - g->ev_at < DRAGON_TIME / 2 ? (float)g->ev_dir : (float)-g->ev_dir;
 }
 
 Vec game_dragon(const Game *g)
 {
-    int t = g->round_t - g->ev_at;
+    int t = g->round_t - g->ev_at, half = DRAGON_TIME / 2;
+    float along = t < half ? (float)t / half : 2.0f - (float)t / half;
     Vec d;
-    d.x = g->ev_dir * (-900.0f + 1800.0f * t / DRAGON_TIME);
-    d.y = -230.0f + sinf(t * 0.07f) * 28;
+    d.x = g->ev_dir * (-880.0f + 1760.0f * along);
+    d.y = -190.0f + sinf(t * 0.06f) * 34;
     return d;
+}
+
+/* It breathes in for most of a second before each blast: time to run. */
+static int dragon_phase(const Game *g) { return (g->round_t - g->ev_at) % 120; }
+int game_dragon_inhale(const Game *g)
+{
+    int p = dragon_phase(g);
+    return p >= 30 && p < 75;
+}
+
+static void hurt_dragon(Game *g, int dmg)
+{
+    Vec d = game_dragon(g);
+    g->drg_hp -= dmg;
+    g->drg_hurt = 6;
+    emit(g, FX_DOT, d.x, d.y, 0x0047B85Cu, 8, 7.0f, 5.0f, 24);
+    g->sfx |= SFX_PUNCH;
+    if (g->drg_hp > 0) return;
+    emit(g, FX_DOT, d.x, d.y, 0x0047B85Cu, 60, 13.0f, 10.0f, 50);
+    emit(g, FX_SMOKE, d.x, d.y, 0x00707870u, 18, 3.0f, 26.0f, 44);
+    ring(g, d.x, d.y, 160, 0x00FFD83Du);
+    g->shake = 18;
+    g->freeze = 8;
+    g->sfx |= SFX_BOOM;
+    for (dmg = 0; dmg < MAX_DROPS - 1; dmg++)       /* make room for the prize */
+        if (g->drop[dmg].type == W_NONE) break;
+    g->drop[dmg].type = W_NONE;
+    add_drop(g, W_DRAGON, AMMO[W_DRAGON], clampf(d.x, -550, 550), d.y, 0, -6);
+}
+
+/* Something silly in the middle of a round. */
+static void update_event(Game *g)
+{
+    int t, p;
+    if (g->drg_hurt) g->drg_hurt--;
+    if (!g->ev_at || g->over_t || g->round_t < g->ev_at) return;
+    t = g->round_t - g->ev_at;
+    if (t == 0) { g->sfx |= SFX_RUMBLE; g->shake = 10; g->drg_hp = DRAGON_HP; }
+    if (g->ev == EV_SNAKES && t < 150 && t % 16 == 0) {
+        Snake *s = add_snake(g, (float)(game_rand(g, 1200) - 600), -480, -1, 480);
+        if (s) s->vy = 2;
+    }
+    if (!game_dragon_here(g)) return;
+    p = dragon_phase(g);
+    if (p == 30) g->sfx |= SFX_HISS;
+    if (p >= 75 && p < 115 && t % 3 == 0) {
+        Vec d = game_dragon(g);
+        float f = game_dragon_face(g);
+        int i;
+        for (i = 0; i < MAX_BULLETS; i++) {
+            Bullet *b = &g->bullet[i];
+            if (b->life > 0) continue;
+            b->x = d.x + f * 80; b->y = d.y + 6;
+            b->vx = f * 6.0f + (game_rand(g, 7) - 3) * 0.6f;
+            b->vy = 12.0f;
+            b->life = 34; b->dmg = 3; b->owner = -1; b->kind = B_FLAME;
+            break;
+        }
+        if (t % 12 == 0) g->sfx |= SFX_HISS;
+    }
 }
 
 static void update_drops(Game *g)
@@ -2207,6 +2259,7 @@ static void update_drops(Game *g)
         int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
         for (i = 0; i < n; i++) {
             int type = W_PISTOL + game_rand(g, NWEAPONS - 1);
+            if (type == W_DRAGON) type = W_ROCKET;   /* only a dragon carries it */
             if (type == W_HOLE && game_rand(g, 2)) type = W_SWORD;
             if (type == W_BIGSNAKE && game_rand(g, 2)) type = W_PISTOL;
             add_drop(g, type, AMMO[type],
@@ -2511,6 +2564,12 @@ static void update_camera(Game *g, int sw, int sh)
         return;
     }
     if (x0 > x1) return;
+    if (game_dragon_here(g)) {              /* keep him in the picture */
+        Vec d = game_dragon(g);
+        float dx = clampf(d.x, -650, 650);
+        x0 = fminf(x0, dx); x1 = fmaxf(x1, dx);
+        y0 = fminf(y0, d.y - 40);
+    }
     if (g->stage == STAGE_SPIKES) y0 = fminf(y0, -370);     /* the whole tree */
     if (g->stage == STAGE_CAVE) y0 = fminf(y0, -170);       /* the stalactites */
     zx = sw / (x1 - x0 + 560);
