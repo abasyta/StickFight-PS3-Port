@@ -1,17 +1,36 @@
 #!/usr/bin/env python3
-"""Synthesizes every sound in the game (original, no samples).
+"""Builds every sound in the game: synthesized here, or cut from the CC0
+recordings in tools/sfx/ (needs ffmpeg).
 Output: data/*.bin, mono signed 16-bit big-endian at 24 kHz."""
-import math, random, struct, os
+import math, random, struct, os, subprocess, array
 
 R = 24000
 random.seed(7)
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
+SFX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sfx')
 
 def save(name, s):
     peak = max(1e-9, max(abs(v) for v in s))
     k = min(1.0, 0.92 / peak)
     with open(os.path.join(OUT, name + '.bin'), 'wb') as f:
         f.write(struct.pack('>%dh' % len(s), *[int(v * k * 32767) for v in s]))
+
+def sample(name, start=0.0, length=None, rate=1.0):
+    """A cut of a recording: from the first loud sample, faded out at the end.
+    rate below 1 plays it slower and deeper."""
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.path.join(SFX, name), '-ac', '1',
+                          '-ar', str(int(R / rate)), '-f', 's16le', '-'],
+                         capture_output=True, check=True).stdout
+    s = [v / 32768 for v in array.array('h', raw)][int(start * R):]
+    top = max(abs(v) for v in s)
+    first = next(i for i, v in enumerate(s) if abs(v) > top * .08)
+    s = s[max(0, first - 48):]
+    if length: s = s[:int(length * R)]
+    tail = min(len(s), max(int(.02 * R), len(s) // 4))
+    for i in range(tail):
+        s[-1 - i] *= i / tail
+    peak = max(abs(v) for v in s)
+    return [v / peak for v in s]
 
 def synth(sec, fn):
     return [fn(i / R, i / (sec * R)) for i in range(int(sec * R))]
@@ -47,8 +66,6 @@ def burst(sec, decay, tone):
     return lowpass(synth(sec, lambda t, x: noise() * math.exp(-decay * x)), tone)
 
 os.makedirs(OUT, exist_ok=True)
-# Gunshots: a sharp crack, a chest thump that drops in pitch, then a short
-# tail that echoes off the walls. Soft clipping keeps them fat, not harsh.
 def echo(s, taps):
     out = s + [0.0] * (max(int(t * R) for t, _ in taps) + 1)
     for t, g in taps:
@@ -57,48 +74,20 @@ def echo(s, taps):
             out[i + d] += v * g
     return out
 
-def gun(length, low, crack, body, tail):
-    click = [v * crack for v in burst(.012, 3, 1.0)]
-    thump = [v * 1.15 for v in sweep(length, low, 38, 4.2)]
-    blast = [v * body for v in burst(length, 9, .38)]
-    air = [v * .45 for v in burst(length * 1.6, 4.5, .09)]
-    shot = drive(mix(click, thump, blast, air), 1.7)
-    return echo(shot, [(.085, tail), (.17, tail * .5), (.29, tail * .22)])
-
-def band(s, lo, hi):
-    a, b = lowpass(s, hi), lowpass(s, lo)
-    return [x - y for x, y in zip(a, b)]
-
-# Automatic fire and pistol: crack, a barking mid body, a kick in the chest.
-def rifle():
-    crack = [v * 1.5 for v in burst(.022, 3.5, 1.0)]
-    bark = [v * 3.2 for v in band(burst(.11, 5.5, 1.0), .06, .34)]
-    kick = [v * 1.5 for v in sweep(.13, 165, 46, 3.6)]
-    air = [v * .9 for v in burst(.2, 5.0, .10)]
-    return echo(drive(mix(crack, bark, kick, air), 2.3), [(.062, .2), (.13, .1)])
-
-# The long gun: a whip crack, a deep boom, and thunder rolling away.
-def cannon():
-    crack = [v * 2.2 for v in burst(.035, 3.0, 1.0)]
-    bark = [v * 3.0 for v in band(burst(.3, 6.0, 1.0), .04, .30)]
-    boom = [v * 1.8 for v in sweep(.75, 130, 30, 3.0)]
-    roll = [v * 2.6 for v in burst(1.1, 3.6, .045)]
-    s = drive(mix(crack, bark, boom, roll), 2.4)
-    return echo(s, [(.11, .42), (.24, .27), (.41, .17), (.62, .09)])
-
-save('shot',    gun(.20, 210, 1.3, 1.0, .26))
-save('smg',     rifle())
-save('shotgun', gun(.45, 150, 1.5, 1.5, .34))
-save('sniper',  cannon())
-save('laser',   echo(drive(mix(sweep(.3, 1500, 110, 2.6), [v * .6 for v in sweep(.3, 750, 60, 2.2)],
-                              sweep(.22, 130, 45, 3.5)), 1.5), [(.07, .3), (.15, .15)]))
+# Guns, hits and blasts come from real recordings. The fast ones are kept
+# short so automatic fire does not pile up.
+save('shot',    sample('rifle_shot_02.mp3', length=.5))
+save('smg',     sample('ppsh_P_22P.ogg', start=1.1, length=.34))
+save('shotgun', drive(sample('artillery_02.mp3', length=.75), 1.6))
+save('sniper',  drive(sample('rifle_shot_03.mp3', rate=.8), 1.6))
+save('laser',   sample('laser_large_02.mp3', length=.4))
 save('hiss',    [a - b for a, b in zip(*(lambda n: (n, lowpass(n, .25)))(
                 synth(.6, lambda t, x: noise() * math.sin(math.pi * x) ** .6)))])
-save('punch',   drive(mix(burst(.09, 9, .12), sweep(.18, 130, 42, 4), [v * .5 for v in burst(.03, 4, .8)]), 2.4))
+save('punch',   drive(sample('punch_heavy_01.mp3', length=.3), 1.5))
 save('jump',    [v * .5 for v in burst(.12, 5, .08)])
-save('smash',   drive(mix(synth(.55, lambda t, x: noise() * math.exp(-6 * x) * (1 if int(t * 38) % 3 else .2)), sweep(.3, 95, 35, 3)), 1.8))
-save('boom',    drive(mix(burst(1.3, 4.5, .07), sweep(1.0, 70, 22, 2.5), burst(.18, 4, .5)), 3.5))
-save('pickup',  mix(burst(.04, 6, .9), sweep(.05, 320, 180, 3)) + [0.0] * 900 + mix(burst(.07, 7, .6), sweep(.09, 210, 120, 4)))
+save('smash',   sample('wood_heavy_01.mp3'))
+save('boom',    drive(sample('explosion_crunch_02.mp3', length=1.3), 1.8))
+save('pickup',  sample('metal_latch_01.mp3'))
 save('rumble',  drive(mix(lowpass(synth(1.1, lambda t, x: noise() * math.sin(math.pi * x) * (1 if int(t * 19) % 2 else .45)), .05),
                       sweep(1.1, 52, 36, 1.0)), 3.0))
 drum = drive(mix(sweep(.28, 120, 48, 4), burst(.06, 6, .3)), 2.0)
