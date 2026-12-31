@@ -2542,6 +2542,7 @@ static void update_drops(Game *g)
 /* Crate stage: a beam from the sky picks someone, warns, then burns. */
 static void update_laser(Game *g)
 {
+    if (g->rule == MODE_SURVIVE) return;     /* the hazards are sudden death enough */
     int i;
     int sudden = g->round_t > SUDDEN_DEATH;
     if (!sudden || g->over_t > 0) { g->laser_t = 0; return; }
