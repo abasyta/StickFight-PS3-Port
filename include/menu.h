@@ -7,6 +7,7 @@
    to change the mode and the PLAY bag to start. */
 enum { SCREEN_ROOM, SCREEN_STARTING, SCREEN_LOBBY, SCREEN_OPTIONS, SCREEN_EXIT,
        SCREEN_GAME, SCREEN_PAUSE, SCREEN_QUIT, SCREEN_HOME };
+#define TV_STATIC     72            /* frames of snow before the new channel */
 #define START_TIME    40            /* frames the rock flies before the fight */
 #define CLOSET_X      340.0f        /* the wardrobe */
 #define CLOSET_HALF    62.0f

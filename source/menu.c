@@ -17,6 +17,7 @@ static void to_room(Menu *m)
     m->screen = SCREEN_ROOM;
     m->row = m->col = 0;
     m->start_t = m->closet_open = 0;
+    m->tv_t = 1000;
 }
 
 void menu_init(Menu *m)
@@ -82,6 +83,17 @@ static int struck(const Menu *m, float x, float y, float hw, float hh)
     return 0;
 }
 
+/* A thing that was hit stops the fighter there: a small knock back, then
+   a plain fall, instead of sailing through it. */
+static void thud(Menu *m)
+{
+    Player *pl = &m->room.pl[0];
+    pl->dash_t = 0;
+    pl->flip_t = 0;
+    pl->vx = -pl->dir * 1.4f;
+    if (pl->vy < 0) pl->vy = 0;
+}
+
 static unsigned int room_update(Menu *m, const MenuInput *in, const Input *play)
 {
     Input walk = *play;
@@ -101,10 +113,12 @@ static unsigned int room_update(Menu *m, const MenuInput *in, const Input *play)
     if (m->tv_t > 24 && struck(m, TV_X, TV_Y, TV_HW, TV_HH)) {
         m->mode = (m->mode + 1) % NMODES;
         m->tv_t = 0;
-        sfx |= SFX_PUNCH | SFX_ZAP;
+        thud(m);
+        sfx |= SFX_PUNCH | SFX_HISS;
     }
     if (struck(m, BAG_X, BAG_Y, BAG_HW, BAG_HH)) {
         m->bag_push = m->room.pl[0].dir * 1.0f;
+        thud(m);
         m->start_t = 0;
         m->screen = SCREEN_STARTING;
         sfx |= SFX_SMASH | SFX_PUNCH;
@@ -382,55 +396,175 @@ static void play_bag(const Surface *s, const Camera *c, const Menu *m)
     }
 }
 
-/* The old TV: hit it and the channel is the mode. */
+/* The hanging TV leans, so everything on it is placed through this. */
+typedef struct { const Surface *s; const Camera *c; float x, y, a; } Tv;
+
+static Vec tv_at(const Tv *t, float x, float y)
+{
+    return render_point(t->s, t->c, t->x + x * cosf(t->a) - y * sinf(t->a),
+                        t->y + x * sinf(t->a) + y * cosf(t->a));
+}
+
+static void tv_box(const Tv *t, float x0, float y0, float x1, float y1, uint32_t col)
+{
+    slab(t->s, t->c, t->x, t->y, t->a, x0, y0, x1, y1, col);
+}
+
+static void tv_disc(const Tv *t, float x, float y, float r, uint32_t col)
+{
+    Vec v = tv_at(t, x, y);
+    draw_disc(t->s, v.x, v.y, r * t->c->zoom, col);
+}
+
+static void tv_line(const Tv *t, float x0, float y0, float x1, float y1, float r, uint32_t col)
+{
+    Vec a = tv_at(t, x0, y0), b = tv_at(t, x1, y1);
+    draw_line(t->s, a.x, a.y, b.x, b.y, r * t->c->zoom, col);
+}
+
+static void tv_round(const Tv *t, float x0, float y0, float x1, float y1, float r, uint32_t col)
+{
+    tv_box(t, x0 + r, y0, x1 - r, y1, col);
+    tv_box(t, x0, y0 + r, x1, y1 - r, col);
+    tv_disc(t, x0 + r, y0 + r, r, col);
+    tv_disc(t, x1 - r, y0 + r, r, col);
+    tv_disc(t, x0 + r, y1 - r, r, col);
+    tv_disc(t, x1 - r, y1 - r, r, col);
+}
+
+/* The picture: x -76..42, y -50..48. */
+static void channel(const Tv *t, int mode, uint32_t f)
+{
+    int i;
+    if (mode == MODE_FIGHT) {                           /* two tiny fighters */
+        int hit = (f / 24) & 1;
+        float jab = (f % 24) < 8 ? 14.0f : 4.0f;
+        tv_box(t, -76, -50, 42, 48, 0x002858A8u);
+        tv_box(t, -76, 16, 42, 48, 0x001C3C78u);
+        for (i = 0; i < 2; i++) {
+            float x = i ? 6.0f : -40.0f, d = i ? -1.0f : 1.0f, p = hit == i ? jab : 3.0f;
+            uint32_t col = i ? 0x0060C8FFu : 0x00FF6A60u;
+            float bob = sinf(f * 0.2f + i * 3) * 2;
+            tv_disc(t, x, -26 + bob, 8, col);
+            tv_line(t, x, -18 + bob, x - d * 2, 0, 3.5f, col);
+            tv_line(t, x - d * 2, 0, x - d * 10, 16, 3.5f, col);
+            tv_line(t, x - d * 2, 0, x + d * 8, 16, 3.5f, col);
+            tv_line(t, x, -13 + bob, x + d * (8 + p), -14 + bob, 3, col);
+        }
+        if ((f % 24) < 8) {
+            float x = hit ? -22.0f : -12.0f;
+            for (i = 0; i < 6; i++)
+                tv_line(t, x, -14, x + cosf(i * 1.047f) * 11, -14 + sinf(i * 1.047f) * 11, 2, 0x00FFE05Au);
+        }
+    } else if (mode == MODE_SURVIVE) {                  /* dynamite and a snake */
+        char n[2] = { (char)('3' - (f / 40) % 3), 0 };
+        uint32_t stick = (f / 10) & 1 ? 0x00FF5860u : 0x00D82838u;
+        Vec v;
+        tv_box(t, -76, -50, 42, 48, 0x00286838u);
+        tv_box(t, -76, 18, 42, 48, 0x001C4828u);
+        for (i = -1; i <= 1; i++) {
+            tv_box(t, -30 + i * 17 - 7, -14, -30 + i * 17 + 7, 20, stick);
+            tv_box(t, -30 + i * 17 - 7, -19, -30 + i * 17 + 7, -14, 0x00C8C0A8u);
+        }
+        tv_box(t, -56, -1, -4, 9, 0x00201820u);
+        tv_line(t, -30, -19, -22, -31, 2, 0x00E8D8B0u);
+        tv_disc(t, -22, -31, 4 + (f / 4) % 3, 0x00FFE05Au);
+        for (i = 0; i < 12; i++)                        /* it slithers past */
+            tv_disc(t, -66 + i * 7, 32 + sinf(f * 0.18f + i * 0.8f) * 4, i == 11 ? 6 : 4,
+                    i == 11 ? 0x00D8F060u : 0x009BD24Au);
+        v = tv_at(t, 20, -12);
+        draw_text(t->s, (int)v.x, (int)v.y - 4 * (t->s->h / 120), t->s->h / 120, n, 0x00FFE05Au);
+    } else {                                            /* she is watching */
+        int red = (f / 70) & 1;
+        float x = -17, y = -6 + sinf(f * 0.07f) * 3;
+        tv_box(t, -76, -50, 42, 48, red ? 0x00681420u : 0x00145840u);
+        tv_disc(t, x, y - 8, 30, 0x00100C18u);
+        tv_box(t, x - 30, y - 8, x + 30, y + 40, 0x00100C18u);
+        tv_disc(t, x, y, 21, 0x00F4ECF0u);
+        tv_box(t, x - 23, y - 23, x + 23, y - 11, 0x00100C18u);
+        for (i = -1; i <= 1; i += 2) {
+            tv_disc(t, x + i * 9, y, 5.5f, 0x00200008u);
+            if (red) tv_disc(t, x + i * 9, y, 3.2f, 0x00FF2030u);
+            else tv_line(t, x + i * 9 - 4, y, x + i * 9 + 4, y, 1.5f, 0x00F4ECF0u);
+        }
+        tv_disc(t, 28, -36, 8, red ? 0x00FF3848u : 0x0050E870u);
+    }
+}
+
+/* The old TV: hit it, snow, and then the channel is the mode. */
 static void mode_tv(const Surface *s, const Camera *c, const Menu *m)
 {
     static const char *const NAME[NMODES] = { "FIGHT", "SURVIVAL", "GREEN & RED" };
-    static const uint32_t SCREEN[NMODES] = { 0x002858A8u, 0x00286838u, 0x00302040u };
-    float k = m->tv_t < 24 ? (24 - m->tv_t) / 24.0f : 0;
-    float a = sinf(m->tv_t * 0.9f) * 0.3f * k + sinf(m->frame * 0.03f + 2) * 0.025f;
-    float x = TV_X, y = TV_Y - 14 * k;
-    int px = s->h / 190, i;
-    Vec v, w;
+    static const uint32_t LAMP[NMODES] = { 0x0060A8FFu, 0x0070FF80u, 0x00FF4050u };
+    int hit = m->tv_t < 36, snow = m->tv_t < TV_STATIC, i, j;
+    float k = hit ? (36 - m->tv_t) / 36.0f : 0;
+    Tv t;
+    int px = s->h / 190;
+    Vec v;
 
-    chain(s, c, x - 44, -220, x - 44, y - TV_HH);
-    chain(s, c, x + 44, -220, x + 44, y - TV_HH);
-    v = render_point(s, c, x - 8, y - TV_HH);
-    w = render_point(s, c, x - 34, y - TV_HH - 34);
-    draw_line(s, v.x, v.y, w.x, w.y, 4 * c->zoom, 0x00C8C8D0u);
-    w = render_point(s, c, x + 24, y - TV_HH - 40);
-    draw_line(s, v.x, v.y, w.x, w.y, 4 * c->zoom, 0x00C8C8D0u);
-    slab(s, c, x, y, a, -TV_HW - 4, -TV_HH - 4, TV_HW + 4, TV_HH + 4, 0x00201410u);
-    slab(s, c, x, y, a, -TV_HW, -TV_HH, TV_HW, TV_HH, 0x00B07840u);
-    slab(s, c, x, y, a, -TV_HW + 8, -TV_HH + 8, TV_HW - 26, TV_HH - 8,
-         m->tv_t < 10 ? 0x00B0B0B8u : SCREEN[m->mode]);
-    for (i = 0; i < 2; i++)                             /* knobs */
-        slab(s, c, x, y, a, TV_HW - 19, -26.0f + i * 28, TV_HW - 6, -13.0f + i * 28, 0x00402818u);
-    if (m->tv_t < 10) {                                 /* static */
-        for (i = 0; i < 26; i++) {
-            float sx = -TV_HW + 10 + (i * 37 + m->tv_t * 53) % 110;
-            float sy = -TV_HH + 10 + (i * 61 + m->tv_t * 29) % 92;
-            slab(s, c, x, y, a, sx, sy, sx + 12, sy + 5, i & 1 ? 0x00303038u : 0x00FFFFFFu);
+    t.s = s; t.c = c;
+    t.a = sinf(m->tv_t * 0.55f) * 0.2f * k + sinf(m->frame * 0.03f + 2) * 0.022f;
+    t.x = TV_X; t.y = TV_Y - 8 * k;
+
+    chain(s, c, t.x - 48, -220, t.x - 48, t.y - 60);
+    chain(s, c, t.x + 48, -220, t.x + 48, t.y - 60);
+    tv_line(&t, -12, -62, -44, -100, 2.5f, 0x00B8B8C8u);        /* antenna */
+    tv_line(&t, -12, -62, 26, -106, 2.5f, 0x00B8B8C8u);
+    tv_disc(&t, -44, -100, 5.5f, 0x00E8456Au);
+    tv_disc(&t, 26, -106, 5.5f, 0x00E8456Au);
+    tv_disc(&t, -12, -62, 11, 0x00383038u);
+    tv_box(&t, -64, 58, -48, 72, 0x00402414u);                  /* feet */
+    tv_box(&t, 48, 58, 64, 72, 0x00402414u);
+
+    tv_round(&t, -92, -66, 92, 66, 20, 0x00281408u);            /* cabinet */
+    tv_round(&t, -88, -62, 88, 62, 17, 0x009C5C28u);
+    tv_round(&t, -84, -58, 84, 30, 14, 0x00B87838u);
+    for (i = 0; i < 4; i++)                                     /* wood grain */
+        tv_line(&t, -70 + i * 9, 55 - i % 2 * 3, 62 - i * 7, 55 - i % 2 * 3, 1, 0x00784018u);
+    tv_line(&t, -68, -58, 60, -58, 2, 0x00E8B070u);
+    tv_round(&t, -82, -55, 48, 53, 14, 0x00C8A860u);            /* brass rim */
+    tv_round(&t, -79, -52, 45, 50, 12, 0x00181418u);
+
+    if (snow) {
+        uint32_t seed = m->frame / 2 * 2654435761u + 7u;
+        static const uint32_t GREY[4] = { 0x00101014u, 0x00606068u, 0x00B0B0B8u, 0x00F8F8FFu };
+        float bar = -50 + (float)((m->tv_t * 4) % 90);
+        for (j = 0; j < 12; j++)
+            for (i = 0; i < 14; i++) {
+                float x = -76 + i * 118.0f / 14, y = -50 + j * 98.0f / 12;
+                seed = seed * 1103515245u + 12345u;
+                tv_box(&t, x, y, x + 9, y + 9, GREY[(seed >> 16) & 3]);
+            }
+        tv_box(&t, -76, bar, 42, bar + 9, 0x00202028u);
+        tv_box(&t, -76, bar + 12, 42, bar + 14, 0x00FFFFFFu);
+    } else if (m->tv_t < TV_STATIC + 10) {                      /* warming up */
+        float h = 2 + 47.0f * (m->tv_t - TV_STATIC) / 10.0f;
+        tv_box(&t, -76, -50, 42, 48, 0x00000000u);
+        tv_box(&t, -76, -1 - h, 42, -1 + h, 0x00E8F4FFu);
+    } else {
+        channel(&t, m->mode, m->frame);
+        tv_box(&t, -76, 28, 42, 48, 0x00101018u);               /* the caption */
+        v = tv_at(&t, -17, 38);
+        draw_text(s, (int)v.x, (int)v.y - 4 * px, px, NAME[m->mode], 0x00FFFFFFu);
+    }
+    tv_line(&t, -70, -44, -52, -44, 2.2f, 0x00D8E8F8u);         /* glass shine */
+    tv_line(&t, -70, -44, -70, -30, 2.2f, 0x00D8E8F8u);
+
+    for (i = 0; i < 2; i++) {                                   /* knobs */
+        float y = -36.0f + i * 26, q = -1.6f + (i ? 0.3f : m->mode * 1.2f);
+        tv_disc(&t, 67, y, 11, 0x00281408u);
+        tv_disc(&t, 67, y, 8.5f, 0x00D8C8A0u);
+        tv_line(&t, 67, y, 67 + cosf(q) * 8, y + sinf(q) * 8, 2, 0x00281408u);
+    }
+    for (i = 0; i < 4; i++)                                     /* speaker */
+        tv_line(&t, 57, 14.0f + i * 7, 77, 14.0f + i * 7, 2, 0x00402414u);
+    tv_disc(&t, 67, 47, 4.5f, snow && (m->frame / 4) & 1 ? 0x00FFFFFFu : LAMP[m->mode]);
+    if (m->tv_t < 16)                                           /* sparks */
+        for (i = 0; i < 9; i++) {
+            float q = i * 0.7f + 0.3f, r = 80 + m->tv_t * 5.0f;
+            tv_line(&t, cosf(q) * r, sinf(q) * r * 0.75f, cosf(q) * (r + 18), sinf(q) * (r + 18) * 0.75f,
+                    2.5f, i & 1 ? 0x00FFE05Au : 0x00FFFFFFu);
         }
-        return;
-    }
-    if (m->mode == MODE_FIGHT) {                        /* two fists meeting */
-        slab(s, c, x - 9, y - 12, a, -36, -10, -6, 12, 0x00FF5C57u);
-        slab(s, c, x - 9, y - 12, a, 6, -10, 36, 12, 0x004FB8FFu);
-        slab(s, c, x - 9, y - 12, a, -4, -22, 4, 24, 0x00FFE05Au);
-    } else if (m->mode == MODE_SURVIVE) {               /* dynamite */
-        for (i = -1; i <= 1; i++)
-            slab(s, c, x - 9, y - 12, a, i * 16.0f - 7, -18, i * 16.0f + 7, 22, 0x00E83840u);
-        slab(s, c, x - 9, y - 12, a, -25, -2, 25, 8, 0x00201820u);
-        slab(s, c, x - 9, y - 12, a, -2, -30, 2, -18, 0x00FFE05Au);
-    } else {                                            /* her eyes */
-        slab(s, c, x - 9, y - 12, a, -22, -24, 22, 22, 0x00101018u);
-        slab(s, c, x - 9, y - 12, a, -15, -12, 15, 22, 0x00E8F0FFu);
-        slab(s, c, x - 9, y - 12, a, -10, -3, -3, 4, 0x00FF2030u);
-        slab(s, c, x - 9, y - 12, a, 3, -3, 10, 4, 0x00FF2030u);
-    }
-    v = render_point(s, c, x - 9, y + 28);
-    draw_text(s, (int)v.x, (int)v.y - 4 * px, px, NAME[m->mode], 0x00FFFFFFu);
 }
 
 static void room_render(const Surface *s, const Menu *m)

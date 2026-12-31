@@ -2306,11 +2306,6 @@ static void draw_dragon(const Surface *s, const Game *g, const Camera *c)
 #undef TRI
 }
 
-static void box_px(const Surface *s, float x0, float y0, float x1, float y1, uint32_t c)
-{
-    fill_rect(s, (int)x0, (int)y0, (int)x1, (int)y1, c);
-}
-
 /* A bundle of dynamite; once it lands it counts you down. */
 static void draw_bombs(const Surface *s, const Camera *c, const Game *g)
 {
@@ -2346,63 +2341,162 @@ static void draw_bombs(const Surface *s, const Camera *c, const Game *g)
     }
 }
 
+/* A hanging tendril: thick at the root, swaying more towards the tip. */
+static void strand(const Surface *s, float x, float y, float dx, float dy, float sway,
+                   float phase, float r, uint32_t c)
+{
+    float px = x, py = y;
+    int i;
+    for (i = 1; i <= 6; i++) {
+        float u = i / 6.0f;
+        float nx = x + dx * u + sinf(phase - u * 3.0f) * sway * u;
+        float ny = y + dy * u + cosf(phase * 0.8f - u * 2.0f) * sway * 0.4f * u;
+        draw_line(s, px, py, nx, ny, r * (1.0f - 0.75f * u), c);
+        px = nx; py = ny;
+    }
+}
+
 /* The ghost girl of green light, red light: hair to us, or eyes. */
 static void draw_ghost(const Surface *s, const Game *g, const Camera *cam)
 {
-    float k = s->h / 520.0f, cx = s->w / 2 + sinf(g->frame * 0.021f) * 60 * k;
-    float cy = (116 + sinf(g->frame * 0.06f) * 8) * k, turn, w;
+    float k = s->h / 520.0f, f = (float)g->frame;
+    float cx = s->w / 2 + sinf(f * 0.021f) * 60 * k;
+    float cy = (118 + sinf(f * 0.06f) * 8) * k, turn, w, wild;
     int phase = g->lights.phase, i, face;
-    uint32_t dress = phase == L_RED ? 0x00F0D0DCu : 0x00D8E8FFu;
+    uint32_t aura = phase == L_RED ? 0x00FF1830u : phase == L_TURN ? 0x00FFC830u : 0x0050D8FFu;
+    uint32_t dress = phase == L_RED ? 0x00E8C8D8u : 0x00E4F0FFu;
+    uint32_t shade = phase == L_RED ? 0x00B07890u : 0x0098B4E0u;
+    uint32_t hair = 0x00141020u, gloss = phase == L_RED ? 0x00702040u : 0x00384878u;
 
     /* 0 back, 1 front; she thins to an edge halfway through a turn */
     turn = phase == L_RED ? 1.0f : phase == L_TURN ? g->lights.t / (float)g->lights.len :
            (g->lights.t < 12 && g->round_t > 200 ? 1.0f - g->lights.t / 12.0f : 0.0f);
     face = turn > 0.5f;
     w = (0.25f + 0.75f * fabsf(1.0f - 2.0f * turn)) * k;
-    draw_shade(s, (int)(cx - 50 * k), (int)(cy - 58 * k), (int)(cx + 50 * k), (int)(cy + 66 * k),
-               phase == L_RED ? 0x00FF2030u : 0x0080C0FFu, 36);
-    {   /* the dress, ending in wisps */
-        Vec q[4] = { { cx - 18 * w, cy - 6 * k }, { cx + 18 * w, cy - 6 * k },
-                     { cx + 44 * w, cy + 62 * k }, { cx - 44 * w, cy + 62 * k } };
-        draw_quad(s, q, dress);
-        for (i = 0; i < 5; i++)
-            draw_disc(s, cx + (i - 2) * 18 * w, cy + 62 * k + sinf(g->frame * 0.15f + i) * 7 * k,
-                      10 * w, dress);
-    }
-    for (i = -1; i <= 1; i += 2)                /* arms */
-        draw_line(s, cx + i * 16 * w, cy + 2 * k, cx + i * 46 * w,
-                  cy + (24 + sinf(g->frame * 0.08f + i) * 8) * k, 9 * k, dress);
-    draw_disc(s, cx, cy - 28 * k, 31 * (w + k) / 2, 0x0014101Cu);       /* hair */
-    box_px(s, cx - 30 * w, cy - 28 * k, cx + 30 * w, cy + (face ? -4 : 22) * k, 0x0014101Cu);
-    if (face) {
-        for (i = -1; i <= 1; i += 2)
-            box_px(s, cx + i * 26 * w - 7 * w, cy - 28 * k, cx + i * 26 * w + 7 * w,
-                   cy + 30 * k, 0x0014101Cu);
-        draw_disc(s, cx, cy - 22 * k, 22 * w, 0x00F4ECF0u);
-        box_px(s, cx - 24 * w, cy - 46 * k, cx + 24 * w, cy - 32 * k, 0x0014101Cu);
-        for (i = -1; i <= 1; i += 2) {
-            draw_disc(s, cx + i * 9 * w, cy - 23 * k, 6 * w, 0x00200008u);
-            draw_disc(s, cx + i * 9 * w, cy - 23 * k, 3.4f * w, 0x00FF2030u);
+    wild = phase == L_RED ? 2.2f : phase == L_TURN ? 3.0f : 1.0f;
+
+    if (phase == L_RED) {                       /* the whole world blushes */
+        int e = s->h / 30;
+        for (i = 0; i < 3; i++) {
+            int d = e * (i + 1) / 2;
+            draw_shade(s, 0, 0, s->w, d, 0x00D00820u, 46);
+            draw_shade(s, 0, s->h - d, s->w, s->h, 0x00D00820u, 46);
+            draw_shade(s, 0, 0, d, s->h, 0x00D00820u, 46);
+            draw_shade(s, s->w - d, 0, s->w, s->h, 0x00D00820u, 46);
         }
-        box_px(s, cx - 5 * w, cy - 10 * k, cx + 5 * w, cy - 7 * k, 0x00702838u);
-    } else {
-        draw_disc(s, cx, cy - 58 * k, 7 * k, 0x00E8456Au);              /* her ribbon */
     }
+    for (i = 0; i < 3; i++)                     /* aura */
+        soft_disc(s, cx, cy + 4 * k, (112 - i * 26 + sinf(f * 0.09f + i) * 5) * k, aura,
+                  28 + i * 14, 0);
+    for (i = 0; i < 12; i++) {                  /* wisps circling her */
+        float a = f * 0.025f * (phase == L_RED ? 2.4f : 1.0f) + i * 0.524f;
+        float x = cx + cosf(a) * (74 + (i % 3) * 14) * k;
+        float y = cy + sinf(a * 1.3f + i) * 30 * k + sinf(a) * 24 * k;
+        soft_disc(s, x, y, (6 + i % 3 * 2) * k, aura, 90, 0);
+        draw_disc(s, x, y, (1.6f + i % 2) * k, 0x00FFFFFFu);
+    }
+    for (i = -4; i <= 4; i++)                   /* long hair behind */
+        strand(s, cx + i * 7 * w, cy - 34 * k, i * (7 + 4 * wild) * w,
+               (phase == L_RED ? 52 - abs(i) * 8 : 76 - abs(i) * 4) * k,
+               7 * wild * k, f * 0.11f + i * 0.9f, 8 * k, hair);
+
+    {   /* the dress: two layers, ending in tatters */
+        Vec q[4] = { { cx - 19 * w, cy - 6 * k }, { cx + 19 * w, cy - 6 * k },
+                     { cx + 46 * w, cy + 62 * k }, { cx - 46 * w, cy + 62 * k } };
+        Vec in[4] = { { cx - 9 * w, cy - 4 * k }, { cx + 9 * w, cy - 4 * k },
+                      { cx + 24 * w, cy + 62 * k }, { cx - 24 * w, cy + 62 * k } };
+        for (i = -3; i <= 3; i++)
+            strand(s, cx + i * 13 * w, cy + 58 * k, i * 4 * w, (30 + (i & 1) * 12) * k,
+                   8 * k, f * 0.14f + i, 9 * k, i & 1 ? shade : dress);
+        draw_quad(s, q, shade);
+        for (i = 0; i < 4; i++) q[i].x = cx + (q[i].x - cx) * 0.86f;
+        draw_quad(s, q, dress);
+        draw_quad(s, in, 0x00FFFFFFu);
+        draw_line(s, cx - 20 * w, cy + 14 * k, cx + 20 * w, cy + 14 * k, 4 * k,
+                  phase == L_RED ? 0x00C01830u : 0x00E8456Au);           /* sash */
+        strand(s, cx + 12 * w, cy + 15 * k, 26 * w, 34 * k, 10 * k, f * 0.16f, 5 * k,
+               phase == L_RED ? 0x00C01830u : 0x00E8456Au);
+    }
+    for (i = -1; i <= 1; i += 2) {              /* sleeves and thin pale hands */
+        float lift = phase == L_RED ? -18.0f : sinf(f * 0.08f + i) * 8;
+        float hx = cx + i * 60 * w, hy = cy + (20 + lift) * k;
+        int n;
+        draw_line(s, cx + i * 16 * w, cy + 2 * k, cx + i * 40 * w, cy + (16 + lift * 0.6f) * k, 10 * k, dress);
+        draw_line(s, cx + i * 40 * w, cy + (16 + lift * 0.6f) * k, hx, hy, 4 * k, 0x00F4ECF0u);
+        for (n = -1; n <= 1; n++)
+            draw_line(s, hx, hy, hx + i * 10 * w, hy + (n * 5 + 3) * k, 1.6f * k, 0x00F4ECF0u);
+    }
+
+    draw_disc(s, cx, cy - 30 * k, 32 * (w + k) / 2, hair);
+    if (face) {
+        draw_disc(s, cx, cy - 24 * k, 23 * w, 0x00F8F0F4u);
+        for (i = -1; i <= 1; i += 2) {          /* curtains of hair and a fringe */
+            strand(s, cx + i * 24 * w, cy - 40 * k, i * 6 * w, 66 * k, 5 * k * wild, f * 0.1f + i, 10 * k, hair);
+            strand(s, cx + i * 4 * w, cy - 54 * k, i * 22 * w, 20 * k, 1 * k, f * 0.1f, 8 * k, hair);
+            strand(s, cx + i * 2 * w, cy - 52 * k, i * 5 * w, 24 * k, 1 * k, f * 0.13f, 5 * k, hair);
+        }
+        for (i = -1; i <= 1; i += 2) {
+            float ex = cx + i * 10 * w, ey = cy - 24 * k;
+            draw_disc(s, ex, ey, 7 * w, 0x00300010u);
+            soft_disc(s, ex, ey, (9 + (g->frame / 3) % 3) * k, 0x00FF1020u, 110, 0);
+            draw_disc(s, ex, ey, 4.2f * w, 0x00FF2838u);
+            draw_disc(s, ex, ey, 1.6f * w, 0x00FFF0F0u);
+            draw_line(s, ex - i * 7 * w, ey - 8 * k, ex + i * 7 * w, ey - 13 * k, 1.8f * k, hair);
+            draw_line(s, ex, ey + 6 * k, ex - i * 1 * w, ey + 17 * k, 1.2f * k, 0x00C05068u);
+            draw_disc(s, cx + i * 15 * w, cy - 12 * k, 3.4f * w, 0x00F0B8C4u);
+        }
+        draw_line(s, cx - 5 * w, cy - 8 * k, cx, cy - 10 * k, 1.6f * k, 0x00902038u);
+        draw_line(s, cx, cy - 10 * k, cx + 5 * w, cy - 8 * k, 1.6f * k, 0x00902038u);
+    } else {
+        {
+            Vec q[4] = { { cx - 29 * w, cy - 32 * k }, { cx + 29 * w, cy - 32 * k },
+                         { cx + 34 * w, cy + 22 * k }, { cx - 34 * w, cy + 22 * k } };
+            draw_quad(s, q, hair);
+        }
+        for (i = -2; i <= 2; i++)               /* hair over everything, with a shine */
+            strand(s, cx + i * 11 * w, cy - 36 * k, i * 6 * w, (70 - abs(i) * 5) * k,
+                   6 * k, f * 0.09f + i, 10 * k, hair);
+        draw_line(s, cx - 20 * w, cy - 40 * k, cx - 8 * w, cy - 52 * k, 3 * k, gloss);
+        draw_line(s, cx - 8 * w, cy - 52 * k, cx + 10 * w, cy - 52 * k, 3 * k, gloss);
+        strand(s, cx - 14 * w, cy - 6 * k, -3 * w, 30 * k, 2 * k, f * 0.1f, 2.5f * k, gloss);
+        for (i = -1; i <= 1; i += 2) {          /* her ribbon */
+            Vec q[4] = { { cx, cy - 58 * k }, { cx + i * 24 * w, cy - 72 * k },
+                         { cx + i * 28 * w, cy - 50 * k }, { cx, cy - 53 * k } };
+            draw_quad(s, q, 0x00E8456Au);
+            strand(s, cx + i * 4 * w, cy - 55 * k, i * 16 * w, 28 * k, 8 * k, f * 0.15f + i, 4 * k, 0x00C82850u);
+        }
+        draw_disc(s, cx, cy - 57 * k, 7 * k, 0x00FF7090u);
+    }
+    if (phase == L_TURN) {                      /* about to look! */
+        float y = cy - 96 * k - (g->frame / 3 % 2) * 5 * k;
+        draw_line(s, cx, y - 14 * k, cx, y + 6 * k, 6 * k, 0x00FFD030u);
+        draw_disc(s, cx, y + 20 * k, 6 * k, 0x00FFD030u);
+    }
+
     for (i = 0; i < NPLAYERS; i++) {            /* the lasers from her eyes */
         Vec p;
-        int e;
-        if (g->lights.zap[i].t <= 0) continue;
+        int e, n, t = g->lights.zap[i].t;
+        if (t <= 0) continue;
         p = to_screen(s, cam, g->lights.zap[i].x, g->lights.zap[i].y);
         for (e = -1; e <= 1; e += 2) {
-            draw_line(s, cx + e * 9 * k, cy - 23 * k, p.x, p.y, (4 + g->lights.zap[i].t / 3) * k, 0x00FF2030u);
-            draw_line(s, cx + e * 9 * k, cy - 23 * k, p.x, p.y, 3 * k, 0x00FFFFFFu);
+            float x = cx + e * 10 * w, y = cy - 24 * k;
+            draw_line(s, x, y, p.x, p.y, (3 + t / 3.0f) * k, 0x00A80018u);
+            draw_line(s, x, y, p.x, p.y, (1.5f + t / 5.0f) * k, 0x00FF3048u);
+            draw_line(s, x, y, p.x, p.y, 1.5f * k, 0x00FFF4F4u);
+            soft_disc(s, x, y, (6 + t / 3) * k, 0x00FF4050u, 120, 0);
+        }
+        soft_disc(s, p.x, p.y, (12 + t) * k, 0x00FF3040u, 130, 0);
+        for (n = 0; n < 8; n++) {
+            float a = n * 0.785f + t * 0.3f, r = (14 + (24 - t) * 3) * k;
+            draw_line(s, p.x + cosf(a) * r, p.y + sinf(a) * r, p.x + cosf(a) * (r + 14 * k),
+                      p.y + sinf(a) * (r + 14 * k), 2.5f * k, n & 1 ? 0x00FFE0A0u : 0x00FF4050u);
         }
     }
     if (g->count == 0 && g->over_t == 0) {
         const char *word = phase == L_GREEN ? "GREEN" : phase == L_RED ? "RED" : "...";
         uint32_t col = phase == L_GREEN ? 0x0050E870u : phase == L_RED ? 0x00FF3848u : 0x00FFE05Au;
-        text(s, s->w / 2 + 3, s->h * 36 / 100 + 3, s->h / 120, word, 0x00101018u);
-        text(s, s->w / 2, s->h * 36 / 100, s->h / 120, word, col);
+        text(s, s->w / 2 + 3, s->h * 46 / 100 + 3, s->h / 120, word, 0x00101018u);
+        text(s, s->w / 2, s->h * 46 / 100, s->h / 120, word, col);
     }
 }
 
