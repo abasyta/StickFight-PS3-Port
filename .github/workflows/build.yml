@@ -47,3 +47,13 @@ jobs:
           gh release create "build-$n" StickArena-build*.pkg \
             --title "Build $n" \
             --notes "HEN or CFW: enable HEN first, then Install Package Files. If it shows a black screen on HEN, try the HEN-alt file."
+
+      - name: Draft release (test branch, visible to the owner only)
+        if: github.ref == 'refs/heads/test-build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp stickarena.gnpdrm.pkg StickArena-test.pkg
+          if [ -f hen-compat.pkg ]; then cp hen-compat.pkg StickArena-test-HEN-alt.pkg; fi
+          gh release create "test-${{ github.run_number }}" StickArena-test*.pkg \
+            --draft --target "$GITHUB_SHA" --title "Test build" --notes "Not published."
