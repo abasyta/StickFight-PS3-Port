@@ -3,16 +3,21 @@
 #include "game.h"
 #include "render.h"
 
-/* SCREEN_ROOM is the main menu: walk around, use the wardrobe, hit PLAY. */
+/* SCREEN_ROOM is the main menu: walk around, use the wardrobe, punch the TV
+   to change the mode and the PLAY bag to start. */
 enum { SCREEN_ROOM, SCREEN_STARTING, SCREEN_LOBBY, SCREEN_OPTIONS, SCREEN_EXIT,
        SCREEN_GAME, SCREEN_PAUSE, SCREEN_QUIT, SCREEN_HOME };
 #define START_TIME    40            /* frames the rock flies before the fight */
 #define CLOSET_X      340.0f        /* the wardrobe */
 #define CLOSET_HALF    62.0f
-#define ROCK_X          0.0f        /* the floating PLAY rock */
-#define ROCK_Y        (ROOM_FLOOR - 205.0f)
-#define ROCK_HW        96.0f
-#define ROCK_HH        42.0f
+#define BAG_X          50.0f        /* the PLAY punching bag */
+#define BAG_Y         (ROOM_FLOOR - 185.0f)
+#define BAG_HW         48.0f
+#define BAG_HH         82.0f
+#define TV_X         -190.0f        /* the mode TV */
+#define TV_Y          (ROOM_FLOOR - 190.0f)
+#define TV_HW          78.0f
+#define TV_HH          58.0f
 
 /* Buttons that went down this frame. */
 typedef struct {
@@ -31,7 +36,8 @@ typedef struct {
     int music, sfx;                 /* on/off */
     uint32_t frame;
     int start_t;                    /* since PLAY was hit */
-    float rock_vx, rock_vy;         /* which way the blow sent it */
+    float bag_push;                 /* which way the blow sent the bag */
+    int mode, tv_t;                 /* chosen on the TV; frames since a blow */
     int closet_open;                /* 0..16, the doors */
     Game room;
 } Menu;

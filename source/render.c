@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "render.h"
@@ -2305,6 +2306,106 @@ static void draw_dragon(const Surface *s, const Game *g, const Camera *c)
 #undef TRI
 }
 
+static void box_px(const Surface *s, float x0, float y0, float x1, float y1, uint32_t c)
+{
+    fill_rect(s, (int)x0, (int)y0, (int)x1, (int)y1, c);
+}
+
+/* A bundle of dynamite; once it lands it counts you down. */
+static void draw_bombs(const Surface *s, const Camera *c, const Game *g)
+{
+    int i, k;
+    for (i = 0; i < MAX_BOMBS; i++) {
+        float x = g->bomb[i].x, y = g->bomb[i].y;
+        int t = g->bomb[i].t, left = 3 - (t ? (t - 1) / BOMB_COUNT : 0);
+        int blink;
+        if (!g->bomb[i].live) continue;
+        if (left < 1) left = 1;
+        blink = t && (t / (left * 4)) & 1;
+        for (k = -1; k <= 1; k++) {
+            world_rect(s, c, x + k * 20 - 11, y - 60, 22, 60, 0x00501018u);
+            world_rect(s, c, x + k * 20 - 8, y - 57, 16, 54, blink ? 0x00FFF0F0u : 0x00E83840u);
+            world_rect(s, c, x + k * 20 - 5, y - 54, 4, 46, 0x00FF8088u);
+            world_rect(s, c, x + k * 20 - 8, y - 66, 16, 8, 0x00B0A890u);
+        }
+        world_rect(s, c, x - 34, y - 39, 68, 20, 0x00241C30u);
+        {
+            Vec m = to_screen(s, c, x, y - 29);
+            int px = s->h / 270 < 1 ? 1 : s->h / 270;
+            text(s, (int)m.x, (int)m.y - 4 * px, px, "TNT", 0x00FFE05Au);
+        }
+        world_line(s, c, x, y - 66, x + 12, y - 86, 4, 0x00D8C8A0u);
+        glow(s, c, x + 12, y - 86, 17 + (g->frame + i) % 5, 0x00FFC040u, 200);
+        if (t) {                                            /* 3... 2... 1... */
+            char n[2] = { (char)('0' + left), 0 };
+            int in = (t - 1) % BOMB_COUNT, px = s->h / 90 + (in < 8 ? (8 - in) / 2 : 0);
+            Vec m = to_screen(s, c, x, y - 134);
+            text(s, (int)m.x + 3, (int)m.y - 4 * px + 3, px, n, 0x00200810u);
+            text(s, (int)m.x, (int)m.y - 4 * px, px, n, left == 1 ? 0x00FF4040u : 0x00FFE05Au);
+        }
+    }
+}
+
+/* The ghost girl of green light, red light: hair to us, or eyes. */
+static void draw_ghost(const Surface *s, const Game *g, const Camera *cam)
+{
+    float k = s->h / 520.0f, cx = s->w / 2 + sinf(g->frame * 0.021f) * 60 * k;
+    float cy = (116 + sinf(g->frame * 0.06f) * 8) * k, turn, w;
+    int phase = g->lights.phase, i, face;
+    uint32_t dress = phase == L_RED ? 0x00F0D0DCu : 0x00D8E8FFu;
+
+    /* 0 back, 1 front; she thins to an edge halfway through a turn */
+    turn = phase == L_RED ? 1.0f : phase == L_TURN ? g->lights.t / (float)g->lights.len :
+           (g->lights.t < 12 && g->round_t > 200 ? 1.0f - g->lights.t / 12.0f : 0.0f);
+    face = turn > 0.5f;
+    w = (0.25f + 0.75f * fabsf(1.0f - 2.0f * turn)) * k;
+    draw_shade(s, (int)(cx - 50 * k), (int)(cy - 58 * k), (int)(cx + 50 * k), (int)(cy + 66 * k),
+               phase == L_RED ? 0x00FF2030u : 0x0080C0FFu, 36);
+    {   /* the dress, ending in wisps */
+        Vec q[4] = { { cx - 18 * w, cy - 6 * k }, { cx + 18 * w, cy - 6 * k },
+                     { cx + 44 * w, cy + 62 * k }, { cx - 44 * w, cy + 62 * k } };
+        draw_quad(s, q, dress);
+        for (i = 0; i < 5; i++)
+            draw_disc(s, cx + (i - 2) * 18 * w, cy + 62 * k + sinf(g->frame * 0.15f + i) * 7 * k,
+                      10 * w, dress);
+    }
+    for (i = -1; i <= 1; i += 2)                /* arms */
+        draw_line(s, cx + i * 16 * w, cy + 2 * k, cx + i * 46 * w,
+                  cy + (24 + sinf(g->frame * 0.08f + i) * 8) * k, 9 * k, dress);
+    draw_disc(s, cx, cy - 28 * k, 31 * (w + k) / 2, 0x0014101Cu);       /* hair */
+    box_px(s, cx - 30 * w, cy - 28 * k, cx + 30 * w, cy + (face ? -4 : 22) * k, 0x0014101Cu);
+    if (face) {
+        for (i = -1; i <= 1; i += 2)
+            box_px(s, cx + i * 26 * w - 7 * w, cy - 28 * k, cx + i * 26 * w + 7 * w,
+                   cy + 30 * k, 0x0014101Cu);
+        draw_disc(s, cx, cy - 22 * k, 22 * w, 0x00F4ECF0u);
+        box_px(s, cx - 24 * w, cy - 46 * k, cx + 24 * w, cy - 32 * k, 0x0014101Cu);
+        for (i = -1; i <= 1; i += 2) {
+            draw_disc(s, cx + i * 9 * w, cy - 23 * k, 6 * w, 0x00200008u);
+            draw_disc(s, cx + i * 9 * w, cy - 23 * k, 3.4f * w, 0x00FF2030u);
+        }
+        box_px(s, cx - 5 * w, cy - 10 * k, cx + 5 * w, cy - 7 * k, 0x00702838u);
+    } else {
+        draw_disc(s, cx, cy - 58 * k, 7 * k, 0x00E8456Au);              /* her ribbon */
+    }
+    for (i = 0; i < NPLAYERS; i++) {            /* the lasers from her eyes */
+        Vec p;
+        int e;
+        if (g->lights.zap[i].t <= 0) continue;
+        p = to_screen(s, cam, g->lights.zap[i].x, g->lights.zap[i].y);
+        for (e = -1; e <= 1; e += 2) {
+            draw_line(s, cx + e * 9 * k, cy - 23 * k, p.x, p.y, (4 + g->lights.zap[i].t / 3) * k, 0x00FF2030u);
+            draw_line(s, cx + e * 9 * k, cy - 23 * k, p.x, p.y, 3 * k, 0x00FFFFFFu);
+        }
+    }
+    if (g->count == 0 && g->over_t == 0) {
+        const char *word = phase == L_GREEN ? "GREEN" : phase == L_RED ? "RED" : "...";
+        uint32_t col = phase == L_GREEN ? 0x0050E870u : phase == L_RED ? 0x00FF3848u : 0x00FFE05Au;
+        text(s, s->w / 2 + 3, s->h * 36 / 100 + 3, s->h / 120, word, 0x00101018u);
+        text(s, s->w / 2, s->h * 36 / 100, s->h / 120, word, col);
+    }
+}
+
 void render_game(const Surface *s, const Game *g)
 {
     Camera c = g->cam;
@@ -2410,6 +2511,9 @@ void render_game(const Surface *s, const Game *g)
         fill_rect(s, (int)b.x - 3, (int)a.y, (int)b.x, (int)b.y, 0x0070B8E8u);
         world_line(s, cam, pl->x - 24, pl->p[P_HEAD].y + 2, pl->x - 8, pl->p[P_HEAD].y - 14, 4, 0x00FFFFFFu);
     }
+
+    if (g->mode == MODE_SURVIVE && g->over_t <= WIN_HOLD)
+        draw_bombs(s, cam, g);
 
     if (game_dragon_here(g) && g->over_t <= WIN_HOLD)
         draw_dragon(s, g, cam);
@@ -2570,6 +2674,14 @@ void render_game(const Surface *s, const Game *g)
         int px = s->h / 40 + (left > COUNT_STEP - 8 ? (left - COUNT_STEP + 8) / 2 : 0);
         const char *word = g->count > 0 ? num : "FIGHT!";
         text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
+    }
+    if (g->mode == MODE_LIGHTS && g->over_t <= WIN_HOLD)
+        draw_ghost(s, g, cam);
+    if (g->mode == MODE_SURVIVE && g->count == 0 && g->over_t == 0) {
+        char clock[16];
+        int sec = g->round_t / 60;
+        snprintf(clock, sizeof(clock), "%d:%02d", sec / 60, sec % 60);
+        text(s, s->w / 2, s->h / 16, s->h / 100, clock, 0x00FFE05Au);
     }
     if (g->count > 0) {                                 /* which stage this is */
         static const char *const NAME[NSTAGES] = {

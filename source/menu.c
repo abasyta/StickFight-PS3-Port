@@ -1,4 +1,4 @@
-/* The menu room (wardrobe and the floating PLAY rock), and the panels. */
+/* The menu room (wardrobe, mode TV and PLAY punching bag), and the panels. */
 #include <math.h>
 #include <string.h>
 #include "menu.h"
@@ -68,16 +68,16 @@ static int by_closet(const Menu *m)
     return pl->grounded && !pl->ragdoll && fabsf(pl->x - CLOSET_X) < CLOSET_HALF + 12;
 }
 
-/* A punch or a kick that reaches the rock, usually from a jump. */
-static int struck(const Menu *m)
+/* A punch or a kick that reaches the thing, usually from a jump. */
+static int struck(const Menu *m, float x, float y, float hw, float hh)
 {
     static const int LIMB[] = { P_HEAD, P_HIP, P_HAND_L, P_HAND_R, P_FOOT_L, P_FOOT_R };
     const Player *pl = &m->room.pl[0];
     int i;
     if (pl->punch_t <= 0 && pl->dash_t <= 0) return 0;
     for (i = 0; i < 6; i++)
-        if (fabsf(pl->p[LIMB[i]].x - ROCK_X) < ROCK_HW + 16 &&
-            fabsf(pl->p[LIMB[i]].y - ROCK_Y) < ROCK_HH + 22)
+        if (fabsf(pl->p[LIMB[i]].x - x) < hw + 12 &&
+            fabsf(pl->p[LIMB[i]].y - y) < hh + 16)
             return 1;
     return 0;
 }
@@ -97,10 +97,14 @@ static unsigned int room_update(Menu *m, const MenuInput *in, const Input *play)
     }
     game_room_update(&m->room, &walk);
     sfx = m->room.sfx;
-    if (struck(m)) {
-        const Player *pl = &m->room.pl[0];
-        m->rock_vx = pl->dir * 9.0f;
-        m->rock_vy = -15.0f;
+    if (m->tv_t < 1000) m->tv_t++;
+    if (m->tv_t > 24 && struck(m, TV_X, TV_Y, TV_HW, TV_HH)) {
+        m->mode = (m->mode + 1) % NMODES;
+        m->tv_t = 0;
+        sfx |= SFX_PUNCH | SFX_ZAP;
+    }
+    if (struck(m, BAG_X, BAG_Y, BAG_HW, BAG_HH)) {
+        m->bag_push = m->room.pl[0].dir * 1.0f;
         m->start_t = 0;
         m->screen = SCREEN_STARTING;
         sfx |= SFX_SMASH | SFX_PUNCH;
@@ -111,6 +115,7 @@ static unsigned int room_update(Menu *m, const MenuInput *in, const Input *play)
 static void begin_match(Menu *m, Game *g)
 {
     int n;
+    g->mode = m->mode;
     game_start(g, m->fighters, m->color);
     for (n = 0; n < NPLAYERS; n++) { g->pl[n].hat = m->hat[n]; g->pl[n].face = m->face[n]; }
     m->screen = SCREEN_GAME;
@@ -130,7 +135,7 @@ unsigned int menu_update(Menu *m, const MenuInput *in, const Input *play, Game *
         return 0;
     }
     if (m->screen == SCREEN_ROOM) return room_update(m, in, play);
-    if (m->screen == SCREEN_STARTING) {         /* the rock flies off */
+    if (m->screen == SCREEN_STARTING) {         /* the bag swings wild */
         game_room_update(&m->room, play);
         if (++m->start_t >= START_TIME) begin_match(m, g);
         return m->room.sfx;
@@ -319,44 +324,113 @@ static void wardrobe(const Surface *s, const Camera *c, const Menu *m)
     }
 }
 
-/* A lump of rock hanging in the air with PLAY cut into it. */
-static void play_rock(const Surface *s, const Camera *c, const Menu *m)
+static void chain(const Surface *s, const Camera *c, float x0, float y0, float x1, float y1)
 {
-    static const float SHAPE[10][2] = { { -1.0f, -0.3f }, { -0.7f, -0.95f }, { -0.1f, -0.8f },
-        { 0.4f, -1.05f }, { 0.95f, -0.55f }, { 1.05f, 0.2f }, { 0.65f, 0.85f },
-        { 0.05f, 1.25f }, { -0.55f, 0.9f }, { -1.05f, 0.35f } };
-    float t = (float)m->start_t, x = ROCK_X, y = ROCK_Y + sinf(m->frame * 0.045f) * 7;
-    float spin = 0, z = c->zoom;
-    int i, layer, px = s->h / 100;
-    Vec mid;
+    int i;
+    for (i = 0; i <= 14; i++) {
+        Vec p = render_point(s, c, x0 + (x1 - x0) * i / 14, y0 + (y1 - y0) * i / 14);
+        draw_disc(s, p.x, p.y, (i & 1 ? 3.0f : 4.5f) * c->zoom, i & 1 ? 0x00A8A8B8u : 0x00707080u);
+    }
+}
 
-    if (m->screen == SCREEN_STARTING) {
-        x += m->rock_vx * t;
-        y += m->rock_vy * t + 0.55f * t * t;
-        spin = t * 0.17f * (m->rock_vx < 0 ? -1 : 1);
+/* A quad given around a hanging thing's middle, leaning by a. */
+static void slab(const Surface *s, const Camera *c, float cx, float cy, float a,
+                 float x0, float y0, float x1, float y1, uint32_t col)
+{
+    static const int CX[4] = { 0, 1, 1, 0 }, CY[4] = { 0, 0, 1, 1 };
+    Vec v[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        float x = CX[i] ? x1 : x0, y = CY[i] ? y1 : y0;
+        v[i] = render_point(s, c, cx + x * cosf(a) - y * sinf(a), cy + x * sinf(a) + y * cosf(a));
     }
-    mid = render_point(s, c, x, y);
-    for (i = 0; i < 4; i++) {                   /* pebbles that stayed with it */
-        float a = m->frame * 0.02f + i * 1.7f;
-        Vec p = render_point(s, c, ROCK_X + cosf(a) * (96 + i * 6), ROCK_Y + 22 + sinf(a * 1.3f) * 20);
-        draw_disc(s, p.x, p.y, (4 + i) * z, 0x00706888u);
-    }
-    for (layer = 0; layer < 2; layer++) {
-        float grow = layer ? 0.9f : 1.0f;
-        uint32_t col = layer ? 0x009088A8u : 0x0048405Cu;
-        Vec v[10];
-        for (i = 0; i < 10; i++) {
-            float dx = SHAPE[i][0] * ROCK_HW * grow, dy = SHAPE[i][1] * ROCK_HH * grow;
-            v[i] = render_point(s, c, x + dx * cosf(spin) - dy * sinf(spin),
-                                y + dx * sinf(spin) + dy * cosf(spin) - (layer ? 3 : 0));
-        }
-        for (i = 0; i < 10; i += 2) {           /* fan of quads around the middle */
-            Vec q[4] = { mid, v[i], v[i + 1], v[(i + 2) % 10] };
-            draw_quad(s, q, col);
-        }
-    }
-    draw_text(s, (int)mid.x + px / 2, (int)mid.y - 4 * px + px / 2, px, "PLAY", 0x00201830u);
+    draw_quad(s, v, col);
+}
+
+/* The PLAY punching bag: it swings on its chain, hard when you mean it. */
+static void play_bag(const Surface *s, const Camera *c, const Menu *m)
+{
+    float t = (float)m->start_t, a = sinf(m->frame * 0.035f) * 0.035f, z = c->zoom;
+    float top = BAG_Y - BAG_HH - 100, len = BAG_HH + 100, x, y;
+    int px = s->h / 90;
+    Vec mid, v;
+
+    if (m->screen == SCREEN_STARTING)
+        a = -m->bag_push * sinf(t * 0.21f) * 1.05f * (1.0f - t / (START_TIME * 2.0f));
+    x = BAG_X - sinf(a) * len;
+    y = top + cosf(a) * len;
+    chain(s, c, BAG_X, -220, BAG_X, top);
+    chain(s, c, BAG_X, top, x + sinf(a) * BAG_HH, y - cosf(a) * BAG_HH);
+    slab(s, c, x, y, a, -BAG_HW - 4, -BAG_HH, BAG_HW + 4, BAG_HH + 4, 0x00401018u);
+    slab(s, c, x, y, a, -BAG_HW, -BAG_HH + 4, BAG_HW, BAG_HH, 0x00D83848u);
+    slab(s, c, x, y, a, -BAG_HW + 8, -BAG_HH + 8, -BAG_HW + 20, BAG_HH - 6, 0x00F07078u);
+    slab(s, c, x, y, a, -BAG_HW - 4, -BAG_HH + 10, BAG_HW + 4, -BAG_HH + 28, 0x00F0C040u);
+    slab(s, c, x, y, a, -BAG_HW - 4, BAG_HH - 28, BAG_HW + 4, BAG_HH - 10, 0x00F0C040u);
+    slab(s, c, x, y, a, -BAG_HW, -30, BAG_HW, 26, 0x00241C30u);
+    v = render_point(s, c, x, y - 2);
+    mid = v;
+    draw_text(s, (int)mid.x + px / 2, (int)mid.y - 4 * px + px / 2, px, "PLAY", 0x00000000u);
     draw_text(s, (int)mid.x, (int)mid.y - 4 * px, px, "PLAY", 0x00FFE05Au);
+    if (m->screen == SCREEN_STARTING && t < 10) {       /* WHAM */
+        Vec h = render_point(s, c, x - m->bag_push * BAG_HW, y);
+        int i;
+        for (i = 0; i < 8; i++) {
+            float r = (20 + t * 7) * z, q = i * 0.785f;
+            draw_line(s, h.x + cosf(q) * r * 0.5f, h.y + sinf(q) * r * 0.5f,
+                      h.x + cosf(q) * r, h.y + sinf(q) * r, 6 * z, 0x00FFFFFFu);
+        }
+    }
+}
+
+/* The old TV: hit it and the channel is the mode. */
+static void mode_tv(const Surface *s, const Camera *c, const Menu *m)
+{
+    static const char *const NAME[NMODES] = { "FIGHT", "SURVIVAL", "GREEN & RED" };
+    static const uint32_t SCREEN[NMODES] = { 0x002858A8u, 0x00286838u, 0x00302040u };
+    float k = m->tv_t < 24 ? (24 - m->tv_t) / 24.0f : 0;
+    float a = sinf(m->tv_t * 0.9f) * 0.3f * k + sinf(m->frame * 0.03f + 2) * 0.025f;
+    float x = TV_X, y = TV_Y - 14 * k;
+    int px = s->h / 190, i;
+    Vec v, w;
+
+    chain(s, c, x - 44, -220, x - 44, y - TV_HH);
+    chain(s, c, x + 44, -220, x + 44, y - TV_HH);
+    v = render_point(s, c, x - 8, y - TV_HH);
+    w = render_point(s, c, x - 34, y - TV_HH - 34);
+    draw_line(s, v.x, v.y, w.x, w.y, 4 * c->zoom, 0x00C8C8D0u);
+    w = render_point(s, c, x + 24, y - TV_HH - 40);
+    draw_line(s, v.x, v.y, w.x, w.y, 4 * c->zoom, 0x00C8C8D0u);
+    slab(s, c, x, y, a, -TV_HW - 4, -TV_HH - 4, TV_HW + 4, TV_HH + 4, 0x00201410u);
+    slab(s, c, x, y, a, -TV_HW, -TV_HH, TV_HW, TV_HH, 0x00B07840u);
+    slab(s, c, x, y, a, -TV_HW + 8, -TV_HH + 8, TV_HW - 26, TV_HH - 8,
+         m->tv_t < 10 ? 0x00B0B0B8u : SCREEN[m->mode]);
+    for (i = 0; i < 2; i++)                             /* knobs */
+        slab(s, c, x, y, a, TV_HW - 19, -26.0f + i * 28, TV_HW - 6, -13.0f + i * 28, 0x00402818u);
+    if (m->tv_t < 10) {                                 /* static */
+        for (i = 0; i < 26; i++) {
+            float sx = -TV_HW + 10 + (i * 37 + m->tv_t * 53) % 110;
+            float sy = -TV_HH + 10 + (i * 61 + m->tv_t * 29) % 92;
+            slab(s, c, x, y, a, sx, sy, sx + 12, sy + 5, i & 1 ? 0x00303038u : 0x00FFFFFFu);
+        }
+        return;
+    }
+    if (m->mode == MODE_FIGHT) {                        /* two fists meeting */
+        slab(s, c, x - 9, y - 12, a, -36, -10, -6, 12, 0x00FF5C57u);
+        slab(s, c, x - 9, y - 12, a, 6, -10, 36, 12, 0x004FB8FFu);
+        slab(s, c, x - 9, y - 12, a, -4, -22, 4, 24, 0x00FFE05Au);
+    } else if (m->mode == MODE_SURVIVE) {               /* dynamite */
+        for (i = -1; i <= 1; i++)
+            slab(s, c, x - 9, y - 12, a, i * 16.0f - 7, -18, i * 16.0f + 7, 22, 0x00E83840u);
+        slab(s, c, x - 9, y - 12, a, -25, -2, 25, 8, 0x00201820u);
+        slab(s, c, x - 9, y - 12, a, -2, -30, 2, -18, 0x00FFE05Au);
+    } else {                                            /* her eyes */
+        slab(s, c, x - 9, y - 12, a, -22, -24, 22, 22, 0x00101018u);
+        slab(s, c, x - 9, y - 12, a, -15, -12, 15, 22, 0x00E8F0FFu);
+        slab(s, c, x - 9, y - 12, a, -10, -3, -3, 4, 0x00FF2030u);
+        slab(s, c, x - 9, y - 12, a, 3, -3, 10, 4, 0x00FF2030u);
+    }
+    v = render_point(s, c, x - 9, y + 28);
+    draw_text(s, (int)v.x, (int)v.y - 4 * px, px, NAME[m->mode], 0x00FFFFFFu);
 }
 
 static void room_render(const Surface *s, const Menu *m)
@@ -368,10 +442,11 @@ static void room_render(const Surface *s, const Menu *m)
     draw_text(s, s->w / 2, s->h / 14 + bob, s->h / 56, "STICK ARENA", 0x00FF6A5Cu);
     draw_text(s, s->w / 2, s->h * 22 / 100 + bob, px * 2 / 3, "PS3 EDITION", 0x00FFE05Au);
     wardrobe(s, &c, m);
-    play_rock(s, &c, m);
+    mode_tv(s, &c, m);
+    play_bag(s, &c, m);
     render_actor(s, &m->room, &c);
     draw_text(s, s->w / 2, s->h * 91 / 100, px / 2 + 1,
-              "JUMP AND KICK THE ROCK TO PLAY     START: MENU", 0x00D8D0E8u);
+              "KICK THE TV: MODE     KICK THE BAG: PLAY     START: MENU", 0x00D8D0E8u);
 }
 
 /* A rounded card with a title, over the darkened room or fight. */

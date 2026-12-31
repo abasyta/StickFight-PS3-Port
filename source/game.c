@@ -379,6 +379,8 @@ const uint32_t game_colors[NCOLORS] = {
     0x00E070FFu, 0x00FF8A2Eu, 0x0040E8D0u, 0x00F0F2F8u
 };
 
+static const int CALM[] = { STAGE_BLOCKS, STAGE_FOREST, STAGE_DESERT, STAGE_ICE };
+
 static void new_round(Game *g)
 {
     int i, k;
@@ -399,6 +401,11 @@ static void new_round(Game *g)
         }
         g->stage = g->bag[g->bag_at++];
     }
+    if (g->mode != MODE_FIGHT)          /* still ground only; no ice for red light */
+        g->stage = CALM[g->round % (g->mode == MODE_SURVIVE ? 4 : 3)];
+    memset(g->bomb, 0, sizeof(g->bomb));
+    memset(&g->lights, 0, sizeof(g->lights));
+    g->lights.len = 150;
     memset(g->mind, 0, sizeof(g->mind));
     g->tilt = g->tilt_v = 0;
     memset(&g->shark, 0, sizeof(g->shark));
@@ -460,11 +467,16 @@ static void new_round(Game *g)
         g->ev = game_rand(g, NEVENTS);
         g->ev_dir = game_rand(g, 2) ? 1 : -1;
     }
+    if (g->mode != MODE_FIGHT) {
+        g->ev_at = g->mode == MODE_SURVIVE ? 900 : 0;
+        g->ev = EV_DRAGON;
+        g->ev_dir = game_rand(g, 2) ? 1 : -1;
+    }
     g->count = 3 * COUNT_STEP + SLIDE;
     memset(g->splat, 0, sizeof(g->splat));
     g->winner = -1;
     g->round++;
-    if (g->shuffle && g->round % BOX_EVERY == 0) {
+    if (g->shuffle && g->mode == MODE_FIGHT && g->round % BOX_EVERY == 0) {
         static const float AT[5] = { 0, -200, 200, -450, 450 };
         int k5;
         for (k5 = 0; k5 < 5 && game_floor_below(g, AT[k5], -450) >= KILL_Y; k5++) ;
@@ -480,8 +492,10 @@ void game_start(Game *g, int fighters, const int color[NPLAYERS])
 {
     uint32_t seed = g->seed ? g->seed : 0x2F6E2B1u;
     int i, at = g->bag_at, bag[NSTAGES];
+    int mode = g->mode;
     memcpy(bag, g->bag, sizeof(bag));
     memset(g, 0, sizeof(*g));
+    g->mode = mode;
     memcpy(g->bag, bag, sizeof(bag));       /* a new match carries on the list */
     g->bag_at = at;
     g->seed = seed;
@@ -2328,6 +2342,7 @@ static void hurt_dragon(Game *g, int dmg)
     g->shake = 18;
     g->freeze = 8;
     g->sfx |= SFX_BOOM;
+    if (g->mode != MODE_FIGHT) return;              /* no weapons here */
     for (dmg = 0; dmg < MAX_DROPS - 1; dmg++)       /* make room for the prize */
         if (g->drop[dmg].type == W_NONE) break;
     g->drop[dmg].type = W_NONE;
@@ -2419,7 +2434,7 @@ static void update_drops(Game *g)
 {
     int i, j, k;
 
-    if (--g->drop_timer <= 0) {
+    if (--g->drop_timer <= 0 && g->mode == MODE_FIGHT) {
         /* any weapon with any other: strong and weak land together */
         int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
         for (i = 0; i < n; i++) {
@@ -2786,8 +2801,122 @@ void game_room_update(Game *g, const Input *in)
     pl->prev_dash = in->dash;
 }
 
+/* Survival: snakes and dynamite without end, and a dragon now and then. */
+static void update_survive(Game *g)
+{
+    int i, j, t = g->round_t, every;
+    if (g->over_t) return;
+    every = 70 - t / 45;
+    if (t % (every < 16 ? 16 : every) == 0) {
+        Snake *s = add_snake(g, (float)(game_rand(g, 1300) - 650), -460, -1, 900);
+        if (s) s->vy = 2;
+    }
+    every = 130 - t / 25;
+    if (t > 90 && t % (every < 40 ? 40 : every) == 0)
+        for (i = 0; i < MAX_BOMBS; i++) {
+            const Player *p = &g->pl[game_rand(g, g->fighters)];
+            if (g->bomb[i].live) continue;
+            g->bomb[i].live = 1;
+            g->bomb[i].t = 0;
+            g->bomb[i].x = clampf(p->x + game_rand(g, 440) - 220, -820, 820);
+            g->bomb[i].y = -520;
+            g->bomb[i].vx = g->bomb[i].vy = 0;
+            break;
+        }
+    if (t > g->ev_at + DRAGON_TIME + 600) {         /* it comes back */
+        g->ev_at = t + 1;
+        g->ev_dir = -g->ev_dir;
+    }
+    for (i = 0; i < MAX_BOMBS; i++) {
+        float x, y, floor;
+        if (!g->bomb[i].live) continue;
+        for (j = 0; j < NPLAYERS; j++) {            /* punt it away */
+            const Player *p = &g->pl[j];
+            if (p->dead || p->ragdoll || (p->punch_t != PUNCH_LEN - 10 && !p->dash_t)) continue;
+            if (fabsf(p->x + p->ax * 40 - g->bomb[i].x) > 45 ||
+                fabsf(p->y - 40 - g->bomb[i].y + 20) > 60) continue;
+            g->bomb[i].vx = p->ax * 10;
+            g->bomb[i].vy = -9;
+            g->sfx |= SFX_PUNCH;
+        }
+        g->bomb[i].vy = fminf(g->bomb[i].vy + 0.45f, 11.0f);
+        x = g->bomb[i].x + g->bomb[i].vx;
+        if (solid_at(g, x + (g->bomb[i].vx < 0 ? -20 : 20), g->bomb[i].y - 20))
+            g->bomb[i].vx *= -0.5f;
+        else
+            g->bomb[i].x = x;
+        floor = game_floor_below(g, g->bomb[i].x, g->bomb[i].y - 24);
+        g->bomb[i].y += g->bomb[i].vy;
+        if (g->bomb[i].vy > 0 && floor < KILL_Y && g->bomb[i].y >= floor) {
+            g->bomb[i].y = floor;
+            if (g->bomb[i].vy > 6) g->sfx |= SFX_SMASH;
+            g->bomb[i].vy = 0;
+            g->bomb[i].vx *= 0.85f;
+            if (!g->bomb[i].t) g->bomb[i].t = 1;    /* landed: the count begins */
+        }
+        if (g->bomb[i].y > KILL_Y) { g->bomb[i].live = 0; continue; }
+        if (!g->bomb[i].t) continue;
+        if (g->bomb[i].t % BOMB_COUNT == 1) g->sfx |= SFX_BEEP;
+        if (++g->bomb[i].t > 3 * BOMB_COUNT) {
+            x = g->bomb[i].x; y = g->bomb[i].y - 20;
+            g->bomb[i].live = 0;
+            explode(g, x, y, -1);
+            for (j = 0; j < MAX_BOMBS; j++)         /* sets off its neighbours */
+                if (g->bomb[j].live && fabsf(g->bomb[j].x - x) < 150 &&
+                    fabsf(g->bomb[j].y - y) < 150 && g->bomb[j].t < 3 * BOMB_COUNT - 12)
+                    g->bomb[j].t = 3 * BOMB_COUNT - 12;
+        }
+    }
+}
+
+/* Is this fighter doing anything she could see? */
+static int moving(const Player *p, const Input *in)
+{
+    float dx = p->p[P_HIP].x - p->old[P_HIP].x, dy = p->p[P_HIP].y - p->old[P_HIP].y;
+    if (p->ragdoll) return dx * dx + dy * dy > 6.0f;
+    return in->move != 0 || in->jump || in->attack || in->dash || !p->grounded ||
+           fabsf(p->vx) > 1.6f || p->punch_t > 0;
+}
+
+/* Green light, red light. She turns her back: fight. She looks: freeze. */
+static void update_lights(Game *g, const Input cur[NPLAYERS])
+{
+    int i;
+    for (i = 0; i < NPLAYERS; i++)
+        if (g->lights.zap[i].t > 0) g->lights.zap[i].t--;
+    if (g->over_t) { g->lights.phase = L_GREEN; return; }
+    if (++g->lights.t >= g->lights.len) {
+        g->lights.t = 0;
+        g->lights.phase = (g->lights.phase + 1) % 3;
+        if (g->lights.phase == L_TURN) {            /* a short, uneven warning */
+            g->lights.len = 16 + game_rand(g, 20);
+            g->sfx |= SFX_HISS;
+            for (i = 0; i < NPLAYERS; i++)          /* computers are slow too */
+                g->lights.react[i] = 3 + game_rand(g, 22) + (game_rand(g, 8) == 0 ? 40 : 0);
+        } else if (g->lights.phase == L_RED) {
+            g->lights.len = 90 + game_rand(g, 80);
+            g->sfx |= SFX_BEEP;
+        } else {
+            g->lights.len = 120 + game_rand(g, 200);
+            g->sfx |= SFX_PICKUP;
+        }
+    }
+    if (g->lights.phase != L_RED || g->lights.t < 6) return;
+    for (i = 0; i < NPLAYERS; i++) {
+        Player *p = &g->pl[i];
+        if (p->dead || p->out || !moving(p, &cur[i])) continue;
+        g->lights.zap[i].x = p->p[P_CHEST].x;
+        g->lights.zap[i].y = p->p[P_CHEST].y;
+        g->lights.zap[i].t = 24;
+        emit(g, FX_SPARK, p->x, p->y - 60, 0x00FF3040u, 24, 14.0f, 3.5f, 22);
+        g->sfx |= SFX_ZAP;
+        damage(g, i, 999, 0, -8);
+    }
+}
+
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
 {
+    Input seen[NPLAYERS];
     int i, j, alive = 0, last = -1;
     g->frame++;
     g->sfx = 0;
@@ -2822,6 +2951,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
         Player *pl = &g->pl[i];
         Input cur = in[i];
         pl->human = cur.human;
+        memset(&seen[i], 0, sizeof(seen[i]));
         if (pl->out) continue;
         if (pl->hurt_t > 0) pl->hurt_t--;
         if (pl->flash_t > 0) pl->flash_t--;
@@ -2830,6 +2960,7 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
         pl->cheer = !pl->dead && g->over_t > 20 && g->winner == i && cur.move == 0;
         if (pl->dead) memset(&cur, 0, sizeof(cur));
         if (pl->cooldown > 0) pl->cooldown--;
+        seen[i] = cur;
 
         if (pl->ice_t > 0) {
             update_frozen(g, pl);
@@ -2863,6 +2994,8 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     update_bullets(g);
     update_drops(g);
     update_event(g);
+    if (g->mode == MODE_SURVIVE) update_survive(g);
+    if (g->mode == MODE_LIGHTS) update_lights(g, seen);
     update_box(g);
     update_laser(g);
     update_snakes(g);

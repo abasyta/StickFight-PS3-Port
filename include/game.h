@@ -14,7 +14,11 @@
 #define MAX_PARTS   600
 #define MAX_SAWS    3
 #define SCARF       4
-#define MAX_SNAKES  14
+#define MAX_BOMBS      14
+#define BOMB_COUNT     60             /* frames for each of 3, 2, 1 */
+enum { MODE_FIGHT, MODE_SURVIVE, MODE_LIGHTS, NMODES };
+enum { L_GREEN, L_TURN, L_RED };
+#define MAX_SNAKES  24
 #define PIT_FLOOR   360.0f
 #define KILL_Y      1000.0f
 #define PUNCH_LEN   28
@@ -145,6 +149,12 @@ typedef struct {
     int ev, ev_at, ev_dir;          /* mid-round event; 0 = none this round */
     int drg_hp, drg_hurt;
     struct { float x, y, vy; int state, t, roll; } box;   /* 0 none, 1 waiting, 2 rolling */
+    int mode;
+    struct { float x, y, vx, vy; int live, t; } bomb[MAX_BOMBS]; /* t: lit on landing */
+    struct {                        /* green light, red light */
+        int phase, t, len, react[NPLAYERS];
+        struct { float x, y; int t; } zap[NPLAYERS];
+    } lights;
     unsigned int sfx;               /* sounds to start this frame */
 } Game;
 

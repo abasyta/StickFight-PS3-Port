@@ -68,6 +68,28 @@ void bot_think(Game *g, int me, Input *out)
     if (g->mind[me].skip_t > 0) g->mind[me].skip_t--;
     if (p->ragdoll) { g->mind[me].see_t = 0; return; }
 
+    if (g->mode == MODE_LIGHTS && g->lights.phase != L_GREEN &&
+        (g->lights.phase == L_RED ? g->lights.t + 16 : g->lights.t) >= g->lights.react[me])
+        return;                             /* she is looking */
+    if (g->mode == MODE_SURVIVE) {          /* dynamite first, then snakes */
+        for (i = 0; i < MAX_BOMBS; i++) {
+            float d = p->x - g->bomb[i].x;
+            if (!g->bomb[i].live || g->bomb[i].t < 40 || fabsf(d) > 170 ||
+                fabsf(p->y - g->bomb[i].y) > 130) continue;
+            out->move = d >= 0 ? 1.0f : -1.0f;
+            if (fabsf(p->x) > 800) out->move = p->x > 0 ? -1.0f : 1.0f;
+            out->jump = p->grounded && g->frame % 24 < 6;
+            return;
+        }
+        for (i = 0; i < g->nsnakes; i++) {
+            float d = g->snake[i].x - p->x;
+            if (g->snake[i].hp <= 0 || fabsf(d) > 75 || fabsf(g->snake[i].y - p->y) > 40) continue;
+            out->ax = d >= 0 ? 1.0f : -1.0f;
+            out->attack = g->frame % 22 < 4;
+            return;
+        }
+    }
+
     t = g->mind[me].target;
     if (--g->mind[me].think_t <= 0 || t == me || g->pl[t].dead ||
         (g->mind[me].fetch >= 0 &&

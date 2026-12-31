@@ -245,11 +245,29 @@ int main(int argc, char **argv)
         menu_update(&m, &back, &play, &g);
         menu_update(&m, &back, &play, &g);
         assert(m.screen == SCREEN_ROOM);
-        /* jump under the rock and kick it: the match starts */
+        {   /* the TV walks through the modes */
+            menu_init(&m);
+            m.tv_t = 100;
+            m.room.pl[0].x = TV_X;
+            m.room.pl[0].punch_t = 0;
+            for (step = 0; step < 600 && m.mode == MODE_FIGHT; step++) {
+                const Player *pl = &m.room.pl[0];
+                float aim = TV_X - 40 - pl->x - pl->vx * 9;
+                play.move = aim > 10 ? 1.0f : aim < -10 ? -1.0f : 0.0f;
+                play.jump = fabsf(aim) < 40 && step % 50 < 22;
+                play.dash = !pl->grounded && step % 50 >= 8 && step % 50 < 14;
+                menu_update(&m, &none, &play, &g);
+                menu_render(&s, &m, &g);
+            }
+            assert(m.mode == MODE_SURVIVE);
+            memset(&play, 0, sizeof(play));
+            play.human = 1;
+        }
+        /* jump by the bag and kick it: the match starts */
         menu_init(&m);
         for (step = 0; step < 900 && m.screen != SCREEN_GAME; step++) {
             const Player *pl = &m.room.pl[0];
-            float aim = ROCK_X - 40 - pl->x - pl->vx * 9;
+            float aim = BAG_X - 40 - pl->x - pl->vx * 9;
             play.move = aim > 10 ? 1.0f : aim < -10 ? -1.0f : 0.0f;
             play.jump = fabsf(aim) < 40 && step % 50 < 22;
             play.dash = !pl->grounded && step % 50 >= 8 && step % 50 < 14;
@@ -403,6 +421,29 @@ int main(int argc, char **argv)
     printf("rounds %d, wins %d/%d/%d/%d, armed frames %d, pistol shots %d\n",
            rounds, wins[0], wins[1], wins[2], wins[3], armed, shots);
     assert(rounds > 20 && armed > 1000 && shots > 20);
+    {   /* survival and green/red: computers play them to the end */
+        static Game q;
+        Surface s = { malloc(W * H * 4), W, H };
+        Input none4[NPLAYERS];
+        int col[4] = { 0, 1, 2, 3 }, mode, f, rounds, zaps;
+        memset(none4, 0, sizeof(none4));
+        for (mode = MODE_SURVIVE; mode < NMODES; mode++) {
+            game_init(&q);
+            q.mode = mode;
+            game_start(&q, 4, col);
+            for (f = rounds = zaps = 0; f < 30000; f++) {
+                int before = q.round, i;
+                game_update(&q, none4, 1280, 720);
+                if (f % 5 == 0) render_game(&s, &q);
+                rounds += q.round != before;
+                for (i = 0; i < NPLAYERS; i++) zaps += q.lights.zap[i].t == 23;
+                assert(q.mode == mode);
+                for (i = 0; i < NPLAYERS; i++) assert(q.pl[i].weapon == W_NONE);
+            }
+            printf("mode %d: %d rounds, %d zaps\n", mode, rounds, zaps);
+            assert(rounds > 2);
+        }
+    }
     printf("all tests passed\n");
     return 0;
 }
