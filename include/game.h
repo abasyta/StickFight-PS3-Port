@@ -33,11 +33,11 @@ enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE,
        W_SWORD, W_SPEAR, W_HOLE, W_MINIGUN, W_SNIPER, W_LASER, W_BOUNCE, W_HAMMER,
        W_BIGSNAKE, W_REVOLVER, W_M4, W_RIFLE, W_STICK, W_CLUSTER, W_FLAMER,
        W_CANNON, W_PLASMA, W_SWARM, W_DRAGON, NWEAPONS };
-enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME };
+enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME, B_ICE };
 #define IS_LOB(k) ((k) == B_GRENADE || (k) == B_SNAKE || (k) == B_HOLE || (k) == B_BIGSNAKE)
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
        STAGE_TOWERS, STAGE_PIT, STAGE_ARENA, STAGE_CRUSHERS, STAGE_FACTORY, STAGE_RAIN,
-       STAGE_LAVA, STAGE_DESERT, STAGE_CAVE, STAGE_SHIP, STAGE_SHROOM, NSTAGES };
+       STAGE_LAVA, STAGE_DESERT, STAGE_CAVE, STAGE_SHIP, STAGE_SHROOM, STAGE_BLOCKS, NSTAGES };
 #define NROTATION (NSTAGES - 1)     /* the rope bridge is retired */
 enum { FX_DOT, FX_SPARK, FX_SMOKE, FX_SQUARE, FX_RING, FX_PUFF, FX_STREAK, FX_STAR, FX_GLOW };
 enum { SFX_SHOT = 1, SFX_SHOTGUN = 2, SFX_PUNCH = 4, SFX_JUMP = 8, SFX_SMASH = 16,
@@ -86,6 +86,7 @@ typedef struct {
     float recoil, climb;            /* heavy fire: lost footing, muzzle rise */
     float sway, sway_v, last_vx;    /* balance: lean of the upper body */
     int jumps;                      /* picks the next jump's shape */
+    int ice_t;                      /* frozen in a block of ice */
     int duck, hurt_t, out;          /* crouching; white flash; not playing */
     int hp, dead, weapon, ammo, cooldown, score, human;
     float walk, anim;               /* run cycle; idle and air motion */
@@ -174,6 +175,8 @@ void bot_think(Game *g, int me, Input *out);
 #define GROUND_Y    300.0f
 #define BOX_EVERY    6              /* rounds between mystery boxes */
 #define ROLL_TIME   100
+#define CUBE        60             /* the cube world's building block */
+#define ICE_TIME    180
 #define KO_SLOW     32              /* steps played at a third speed */
 enum { EV_SNAKES, EV_DRAGON, NEVENTS };
 #define DRAGON_TIME 720             /* one pass over and one back */

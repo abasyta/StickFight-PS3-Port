@@ -616,11 +616,11 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
         { SHINE, 4, { 26,-15, 72,-15, 72,-13, 26,-13 } },
     };
     static const Shape PLASMA[] = {
-        { INK, 16, { -30,-14, -14,-19, 18,-19, 22,-14, 34,-14, 34,-18, 42,-18, 42,-2, 34,-2, 34,-6, 22,-6, 20,4, -2,5, -8,-1, -18,-2, -30,3 } },
-        { INK, 4, { -12,-24, 10,-24, 10,-18, -12,-18 } },
-        { INK, 4, { -12,-2, -4,-2, -9,13, -17,11 } },
-        { 0x00E8F8FFu, 4, { 2,-11, 14,-11, 14,1, 2,1 } },
-        { 0x0070D8FFu, 4, { 4,-9, 12,-9, 12,-1, 4,-1 } },
+        { 0x00206CC8u, 16, { -30,-14, -14,-19, 18,-19, 22,-14, 34,-14, 34,-18, 42,-18, 42,-2, 34,-2, 34,-6, 22,-6, 20,4, -2,5, -8,-1, -18,-2, -30,3 } },
+        { 0x00206CC8u, 4, { -12,-24, 10,-24, 10,-18, -12,-18 } },
+        { 0x00206CC8u, 4, { -12,-2, -4,-2, -9,13, -17,11 } },
+        { 0x0070D8FFu, 4, { 2,-11, 14,-11, 14,1, 2,1 } },
+        { 0x00D8F8FFu, 4, { 4,-9, 12,-9, 12,-1, 4,-1 } },
         { SHINE, 4, { -26,-11, -10,-11, -10,-9.4, -26,-9.4 } },
     };
     static const Shape SWARM[] = {
@@ -1077,7 +1077,7 @@ static void draw_player(const Surface *s, const Player *pl, const Camera *cam,
 
 /* ------------------------------------------------------------ stages */
 
-enum { ST_ICE, ST_WOOD, ST_CHAINS, ST_STEEL, ST_STONE, ST_SAND, ST_DECK, ST_SHROOM };
+enum { ST_ICE, ST_WOOD, ST_CHAINS, ST_STEEL, ST_STONE, ST_SAND, ST_DECK, ST_SHROOM, ST_CUBE };
 enum { BG_PEAKS, BG_HILLS, BG_CASTLE, BG_CHIMNEY, BG_CLOUDS, BG_CITY, BG_DUNES,
        BG_SEA, BG_CAVE, BG_JUNGLE };
 typedef struct {
@@ -1104,6 +1104,7 @@ static const Theme THEME[NSTAGES] = {
     { 0x000A0810, 0x00241C34, 0x001A1426, 0x00120E1C, 0x002C2430, 0x00706080, 0x008878A8, ST_STONE, BG_CAVE },
     { 0x001C3060, 0x00E89878, 0x00284868, 0x00183450, 0x005A3418, 0x00B07838, 0x00F0E0C0, ST_DECK, BG_SEA },
     { 0x00201048, 0x005890A8, 0x00305878, 0x0020385C, 0x00342048, 0x0060D0A0, 0x00B0FFE0, ST_SHROOM, BG_JUNGLE },
+    { 0x005A9CE8, 0x00B8DCF8, 0x006890B0, 0x00507890, 0x007A5234, 0x0058B040, 0x00E8F4FF, ST_CUBE, BG_HILLS },
 };
 
 static void triangle(const Surface *s, const Camera *c, float ax, float ay,
@@ -1210,6 +1211,28 @@ static void paint_scenery(const Surface *s, const Game *g)
     float k = s->h / 720.0f;
     int i, j;
 
+    if (g->stage == STAGE_BLOCKS) {             /* a sky, clouds and far hills of squares */
+        int q = (int)(24 * k) < 4 ? 4 : (int)(24 * k);
+        gradient(s, th->sky0, th->sky1);
+        for (i = 0; i < 9; i++) {
+            int x = (i * 157 + (i * i * 37) % 90) % 1280, y = 50 + (i * 83) % 170;
+            fill_rect(s, (int)(x * k), (int)(y * k), (int)((x + 110 + (i % 3) * 30) * k), (int)((y + 24) * k), 0x00F4F8FFu);
+            fill_rect(s, (int)((x + 24) * k), (int)((y - 20) * k), (int)((x + 82) * k), (int)(y * k), 0x00F4F8FFu);
+        }
+        for (j = 0; j < 2; j++)                 /* two ranges, stepped */
+            for (i = 0; i * q < s->w; i++) {
+                int h = (int)(5 + 3 * sinf(i * 0.21f + j * 2.4f) + 2 * sinf(i * 0.53f + j));
+                int y = s->h * (j ? 66 : 54) / 100 - h * q;
+                fill_rect(s, i * q, y, i * q + q, s->h, j ? 0x005C8468u : 0x008098B8u);
+                fill_rect(s, i * q, y, i * q + q, y + q / 2, j ? 0x0078A868u : 0x00A8BCD8u);
+            }
+        fill_rect(s, s->w * 30 / 100, s->h * 46 / 100, s->w * 35 / 100, s->h, 0x004888E0u);
+        for (i = 0; i < 14; i++)                /* the waterfall's foam */
+            fill_rect(s, s->w * 30 / 100 + (i * 37) % (s->w / 24), s->h * 46 / 100 + i * s->h / 28,
+                      s->w * 30 / 100 + (i * 37) % (s->w / 24) + q / 2,
+                      s->h * 46 / 100 + i * s->h / 28 + q, 0x00B8E0FFu);
+        return;
+    }
     if (g->stage != STAGE_DESERT && g->stage != STAGE_SHIP) {
         /* one quiet colour, lit from the middle, so the fight stands out */
         uint32_t edge = th->sky0, mid = (th->sky1 >> 1 & 0x007F7F7Fu) + (th->sky0 >> 1 & 0x007F7F7Fu);
@@ -1645,6 +1668,34 @@ static void draw_shark(const Surface *s, const Game *g, const Camera *c)
     }
 }
 
+/* A stack of cubes: grass on top, two of earth, then rock, each speckled. */
+static void draw_cubes(const Surface *s, const Camera *c, const Block *b)
+{
+    int row, i, rows = (int)(b->h / CUBE);
+    int ledge = b->h <= CUBE;
+    if (rows > 9) rows = 9;
+    for (row = 0; row < rows; row++) {
+        float x = b->x, y = b->y + row * CUBE;
+        uint32_t base = ledge ? (b->flash ? 0x00F0D0A0u : 0x00B08048u) :
+                        row < 3 ? 0x008A5A38u : 0x00808894u;
+        unsigned int seed = (unsigned int)((int)(x + 2000) * 31 + row * 977);
+        world_rect(s, c, x, y, CUBE + 1, CUBE + 1, base);
+        for (i = 0; i < 6; i++) {
+            seed = seed * 1103515245u + 12345u;
+            world_rect(s, c, x + 4 + (seed >> 8) % 44, y + 8 + (seed >> 16) % 42, 9, 9,
+                       i & 1 ? (base & 0x00FEFEFEu) >> 1 : base + 0x00141414u);
+        }
+        world_rect(s, c, x, y + CUBE - 4, CUBE + 1, 4, (base & 0x00FEFEFEu) >> 1);
+        world_rect(s, c, x + CUBE - 3, y, 3, CUBE, (base & 0x00FEFEFEu) >> 1);
+        if (row == 0 && !ledge) {
+            world_rect(s, c, x, y, CUBE + 1, 14, 0x0058B040u);
+            world_rect(s, c, x + 8, y + 14, 10, 8, 0x0058B040u);
+            world_rect(s, c, x + 36, y + 14, 12, 5, 0x0058B040u);
+            world_rect(s, c, x, y, CUBE + 1, 4, 0x0088D868u);
+        }
+    }
+}
+
 static void draw_world(const Surface *s, const Game *g, const Camera *cam)
 {
     const Theme *th = &THEME[g->stage];
@@ -1686,6 +1737,14 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
             world_line(s, cam, x, y - 106, x + 40, y - 106, 10, 0x002E7040u);
             world_line(s, cam, x + 40, y - 106, x + 40, y - 148, 10, 0x002E7040u);
         }
+    if (g->stage == STAGE_BLOCKS)                   /* torches */
+        for (i = -2; i <= 2; i++) {
+            float x = i * 330.0f + 40, y = game_floor_below(g, x, 40);
+            if (y >= KILL_Y) continue;
+            world_rect(s, cam, x - 4, y - 46, 8, 46, 0x00604020u);
+            glow(s, cam, x, y - 52, 34 + (g->frame / 7 + i + 2) % 4, 0x00FFA030u, 140);
+            world_rect(s, cam, x - 6, y - 58, 12, 12, 0x00FFD050u);
+        }
     if (g->stage == STAGE_SHIP) draw_ship(s, g, cam);
     if (g->stage == STAGE_TOWERS) {                 /* water tower */
         world_rect(s, cam, 660, -40, 12, 180, 0x00101428u);
@@ -1703,6 +1762,10 @@ static void draw_world(const Surface *s, const Game *g, const Camera *cam)
                 tnt_box(s, cam, b->x + b->w / 2, b->y + b->h / 2, 0, b->flash);
             else
                 wooden_box(s, cam, b->x + b->w / 2, b->y + b->h / 2, 0, b->flash);
+            continue;
+        }
+        if (th->style == ST_CUBE) {
+            draw_cubes(s, cam, b);
             continue;
         }
         if (b->bounce) {
@@ -2334,6 +2397,19 @@ void render_game(const Surface *s, const Game *g)
     for (i = 0; i < NPLAYERS; i++)
         if (g->over_t <= WIN_HOLD || !g->pl[i].dead)
             draw_player(s, &g->pl[i], cam, i, leader);
+    for (i = 0; i < NPLAYERS; i++) {                /* the frozen ones */
+        const Player *pl = &g->pl[i];
+        Vec a, b;
+        if (pl->ice_t <= 0 || pl->dead || pl->out) continue;
+        a = to_screen(s, cam, pl->x - 36 + (pl->ice_t < 40 && (pl->ice_t & 4) ? 3 : 0), pl->p[P_HEAD].y - 24);
+        b = to_screen(s, cam, pl->x + 36, pl->y + 3);
+        draw_shade(s, (int)a.x, (int)a.y, (int)b.x, (int)b.y, 0x0090E0FFu, 120);
+        fill_rect(s, (int)a.x, (int)a.y, (int)b.x, (int)a.y + 3, 0x00F0FCFFu);
+        fill_rect(s, (int)a.x, (int)b.y - 3, (int)b.x, (int)b.y, 0x0070B8E8u);
+        fill_rect(s, (int)a.x, (int)a.y, (int)a.x + 3, (int)b.y, 0x00D8F4FFu);
+        fill_rect(s, (int)b.x - 3, (int)a.y, (int)b.x, (int)b.y, 0x0070B8E8u);
+        world_line(s, cam, pl->x - 24, pl->p[P_HEAD].y + 2, pl->x - 8, pl->p[P_HEAD].y - 14, 4, 0x00FFFFFFu);
+    }
 
     if (game_dragon_here(g) && g->over_t <= WIN_HOLD)
         draw_dragon(s, g, cam);
@@ -2366,6 +2442,13 @@ void render_game(const Surface *s, const Game *g)
         if (b->kind == B_HOLE) {
             world_disc(s, cam, b->x, b->y, 12.0f, 0x00B070FFu);
             world_disc(s, cam, b->x, b->y, 9.0f, 0x00080A12u);
+            continue;
+        }
+        if (b->kind == B_ICE) {
+            glow(s, cam, b->x, b->y, 26, 0x0060C8FFu, 200);
+            world_disc(s, cam, b->x, b->y, 9.0f, 0x00B8ECFFu);
+            world_disc(s, cam, b->x - b->vx * 0.7f, b->y - b->vy * 0.7f, 5.0f, 0x0070C8FFu);
+            world_disc(s, cam, b->x, b->y, 4.0f, 0x00FFFFFFu);
             continue;
         }
         if (b->kind == B_BOUNCE) {
@@ -2492,7 +2575,7 @@ void render_game(const Surface *s, const Game *g)
         static const char *const NAME[NSTAGES] = {
             "FROZEN LAKE", "WAREHOUSE", "SPIKES", "ROPE BRIDGE", "BIG BALL", "FOREST", "ROOFTOPS",
             "SNAKE PIT", "ARENA", "CRUSHERS", "FACTORY", "OLD TEMPLE", "LAVA",
-            "DESERT", "CAVE", "PIRATE SHIP", "MUSHROOMS"
+            "DESERT", "CAVE", "PIRATE SHIP", "MUSHROOMS", "BLOCK HILLS"
         };
         draw_text(s, s->w / 2, s->h / 24, s->h / 180, NAME[g->stage], 0x00E8ECF8u);
     }

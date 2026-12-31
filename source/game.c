@@ -319,6 +319,20 @@ static void build_stage(Game *g)
         add_walls(g, 900);
         break;
     }
+    case STAGE_BLOCKS: {                            /* hills made of cubes */
+        static const signed char H[30] = {          /* cubes high above y = 420 */
+            4, 4, 3, 3, 2, 2, 2, 1, 1, 2, 2, 3, 4, 5, 5, 4, 3, 2, 2, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5 };
+        for (i = 0; i < 30; i++)
+            add_block(g, -900.0f + i * CUBE, 420.0f - H[i] * CUBE, CUBE, 700, 0, 99999);
+        add_walls(g, 900);
+        for (i = 0; i < 4; i++) {                   /* floating ledges that break */
+            add_block(g, -600.0f + i * CUBE, 0, CUBE, CUBE, 0, 60);
+            add_block(g,  360.0f + i * CUBE, 0, CUBE, CUBE, 0, 60);
+        }
+        for (i = 0; i < 3; i++)
+            add_block(g, -90.0f + i * CUBE, -130, CUBE, CUBE, 0, 60);
+        break;
+    }
     default:                                        /* factory: belts and lifts */
         b = add_block(g, -900, 300, 870, 44, 0, 900); b->belt = -1.8f;
         b = add_block(g,   30, 300, 870, 44, 0, 900); b->belt = 1.8f;
@@ -334,7 +348,7 @@ static void build_stage(Game *g)
 }
 
 static const int AMMO[NWEAPONS] = { 0, 7, 4, 3, 30, 3, 3, 14, 10, 1, 60, 3, 3, 8, 8, 1,
-                                    6, 28, 5, 12, 3, 70, 2, 24, 6, 10 };
+                                    6, 28, 5, 12, 3, 70, 2, 8, 6, 10 };
 
 /* Where the four start: x, and a height to look for ground from. */
 static const float SPAWN[NSTAGES][NPLAYERS][2] = {
@@ -355,6 +369,7 @@ static const float SPAWN[NSTAGES][NPLAYERS][2] = {
     { { -750, 0 }, { 750, 0 }, { -270, 0 }, { 270, 0 } },               /* cave */
     { { -450, 100 }, { 450, 100 }, { -150, 100 }, { 150, 100 } },       /* ship */
     { { -750, 100 }, { 750, 100 }, { -150, 100 }, { 150, 100 } },       /* mushrooms */
+    { { -690, -300 }, { 690, -300 }, { -210, -300 }, { 210, -300 } },   /* cubes */
 };
 
 static void update_world(Game *g);
@@ -1006,6 +1021,7 @@ static void knock_down(Player *pl, float ix, float iy)
     }
     shove_body(pl, ix, iy);
     pl->ragdoll = 1;
+    pl->ice_t = 0;
     pl->rag_t = 0;
     pl->flip_t = 0;
     pl->punch_t = 0;
@@ -1046,6 +1062,61 @@ static void collide_point(const Game *g, Vec *p, Vec *old)
             else if (old->y >= b->y + b->h) p->y = b->y + b->h;
             else                            p->y = b->y;
         }
+    }
+}
+
+static void damage(Game *g, int victim, int dmg, float ix, float iy);
+static int solid_at(const Game *g, float x, float y);
+
+static void freeze_player(Game *g, int victim, int dmg, float vx)
+{
+    Player *p = &g->pl[victim];
+    int i;
+    if (p->dead) return;
+    if (p->hp <= dmg) { damage(g, victim, dmg, vx * 0.4f, -5); return; }
+    p->hp -= dmg;
+    if (p->ragdoll) {
+        p->x = p->p[P_HIP].x;
+        p->y = fminf(p->p[P_HIP].y + 45, game_floor_below(g, p->x, p->p[P_HIP].y - 20));
+    }
+    lose_weapon(g, p, vx * 0.1f);
+    p->ragdoll = p->punch_t = p->dash_t = p->flip_t = p->getup_t = 0;
+    p->ice_t = ICE_TIME;
+    p->vx = vx * 0.25f;
+    p->vy = -3;
+    p->grounded = 0;
+    game_pose(p, p->p);
+    for (i = 0; i < NPOINTS; i++) p->old[i] = p->p[i];
+    for (i = 0; i < SCARF; i++) p->scarf[i] = p->scarf_old[i] = p->p[P_CHEST];
+    emit(g, FX_SQUARE, p->x, p->y - 60, 0x00C8F0FFu, 16, 8.0f, 6.0f, 34);
+    ring(g, p->x, p->y - 60, 80, 0x0090E0FFu);
+    g->sfx |= SFX_ZAP;
+}
+
+/* A block of ice: falls, slides, bounces off walls, and cannot do a thing. */
+static void update_frozen(Game *g, Player *p)
+{
+    float ox = p->x, oy = p->y, side = p->vx < 0 ? -30.0f : 30.0f, floor;
+    int i;
+
+    p->vy = fminf(p->vy + 0.55f, 18.0f);
+    if (solid_at(g, p->x + p->vx + side, p->y - 40)) p->vx *= -0.7f;
+    else p->x += p->vx;
+    floor = game_floor_below(g, p->x, p->y - STEP_UP - 2);
+    p->y += p->vy;
+    p->grounded = p->vy >= 0 && floor < KILL_Y && p->y >= floor;
+    if (p->grounded) { p->y = floor; p->vy = 0; p->vx *= 0.985f; }
+    for (i = 0; i < NPOINTS; i++) {
+        p->p[i].x += p->x - ox; p->p[i].y += p->y - oy;
+        p->old[i] = p->p[i];
+    }
+    for (i = 0; i < SCARF; i++) {
+        p->scarf[i].x += p->x - ox; p->scarf[i].y += p->y - oy;
+        p->scarf_old[i] = p->scarf[i];
+    }
+    if (--p->ice_t <= 0) {
+        emit(g, FX_SQUARE, p->x, p->y - 60, 0x00C8F0FFu, 24, 9.0f, 8.0f, 50);
+        g->sfx |= SFX_SMASH;
     }
 }
 
@@ -1389,12 +1460,25 @@ static void splat(Game *g, int who, float x, float y, float dx, float dy, int fe
     g->splat[who].t = 1;
 }
 
+static void freeze_player(Game *g, int victim, int dmg, float vx);
+
 static void damage(Game *g, int victim, int dmg, float ix, float iy)
 {
     Player *b = &g->pl[victim];
     if (b->dead) {                      /* bodies still get thrown around */
         shove_body(b, ix * 0.5f, iy * 0.5f);
         return;
+    }
+    if (b->ice_t > 0) {                 /* a hit sends the ice block sliding */
+        if (b->hp > dmg) {
+            b->hp -= dmg;
+            b->hurt_t = 7;
+            b->vx = clampf(b->vx + ix * 0.8f, -18, 18);
+            b->vy += iy * 0.25f;
+            g->sfx |= SFX_PUNCH;
+            return;
+        }
+        b->ice_t = 0;
     }
     b->hp -= dmg;
     b->hurt_t = 7;
@@ -1647,9 +1731,9 @@ static void fire(Game *g, int who)
             b->life = w == W_SHOTGUN ? 16 : w == W_SWARM ? 24 : w == W_FLAMER ? 18 :
                       w == W_BOUNCE ? 150 : 70;
             b->dmg = w == W_SHOTGUN ? 13 : w == W_SWARM ? 9 : w == W_FLAMER ? 1 :
-                     w == W_REVOLVER ? 42 : w == W_M4 ? 9 : w == W_RIFLE ? 58 : w == W_PLASMA ? 15 : w == W_SMG ? 9 : w == W_PISTOL ? 27 :
+                     w == W_REVOLVER ? 42 : w == W_M4 ? 9 : w == W_RIFLE ? 58 : w == W_PLASMA ? 8 : w == W_SMG ? 9 : w == W_PISTOL ? 27 :
                      w == W_MINIGUN ? 7 : w == W_SNIPER ? 85 : w == W_BOUNCE ? 24 : 0;
-            b->kind = rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
+            b->kind = w == W_PLASMA ? B_ICE : rocket ? B_ROCKET : w == W_GRENADE ? B_GRENADE :
                       w == W_SNAKE ? B_SNAKE : w == W_HOLE ? B_HOLE :
                       w == W_BOUNCE ? B_BOUNCE : w == W_BIGSNAKE ? B_BIGSNAKE :
                       w == W_FLAMER ? B_FLAME : B_LEAD;
@@ -1701,7 +1785,7 @@ static void fire(Game *g, int who)
     }
     pl->cooldown = w == W_DRAGON ? 16 : w == W_CANNON ? 65 : w == W_CLUSTER ? 60 : w == W_SWARM ? 45 :
                    w == W_REVOLVER ? 24 : w == W_M4 ? 6 : w == W_RIFLE ? 40 : w == W_FLAMER ? 3 :
-                   w == W_PLASMA ? 8 : w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
+                   w == W_PLASMA ? 32 : w == W_SHOTGUN ? 38 : rocket ? 55 : w == W_SMG ? 5 :
                    w == W_PISTOL ? 14 : w == W_MINIGUN ? 3 : w == W_SNIPER ? 48 :
                    w == W_LASER ? 40 : w == W_BOUNCE ? 16 : 34;
     if (g->shake < (kick_shake(pl->weapon))) g->shake = kick_shake(pl->weapon);
@@ -2139,6 +2223,8 @@ static void update_bullets(Game *g)
                     Player *v = &g->pl[j];
                     if (!v->dead && v->hp > b->dmg) { v->hp -= b->dmg; v->hurt_t = 2; }
                     else if (!v->dead) damage(g, j, b->dmg, b->vx * 0.3f, -5.0f);
+                } else if (b->kind == B_ICE) {
+                    freeze_player(g, j, b->dmg, b->vx);
                 } else if (b->kind != B_ROCKET) {
                     impact(g, b->x, b->y, g->pl[j].color);
                     if (!g->pl[j].dead) g->freeze = 3;
@@ -2745,7 +2831,9 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
         if (pl->dead) memset(&cur, 0, sizeof(cur));
         if (pl->cooldown > 0) pl->cooldown--;
 
-        if (pl->ragdoll) {
+        if (pl->ice_t > 0) {
+            update_frozen(g, pl);
+        } else if (pl->ragdoll) {
             update_ragdoll(g, pl);
         } else {
             update_walking(g, pl, &cur);
