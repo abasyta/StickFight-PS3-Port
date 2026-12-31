@@ -5,7 +5,7 @@
 #define NPLAYERS    4
 #define NPOINTS     11
 #define MAX_BLOCKS  240
-#define MAX_LOOSE   40
+#define MAX_LOOSE   96
 #define MAX_SPIKES  24
 #define MAX_FUSES   12
 #define CRATE       56.0f          /* side of a wooden crate */

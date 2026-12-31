@@ -172,22 +172,23 @@ static void build_stage(Game *g)
         add_block(g, -90, -20, 180, 36, 1, 90);
         add_walls(g, 910);
         break;
-    case STAGE_CRATES: {                            /* warehouse floor, TNT about */
-        static const float C[][3] = {       /* x, height, which one is TNT */
-            { -700, 2, -1 }, { -644, 1, 0 }, { -390, 1, -1 }, { -334, 2, -1 },
-            { -278, 3, 2 }, { -28, 1, 0 }, { 230, 3, -1 }, { 286, 2, 1 },
-            { 342, 1, -1 }, { 590, 1, -1 }, { 646, 2, 0 },
-        };
+    case STAGE_CRATES: {                            /* a warehouse stuffed full */
+        static const signed char H[] = {    /* crates high, column by column */
+            3, 4, 3, 0, 0, 1, 2, 3, 4, 3, 2, 1, 0, 0, 2, 3, 3, 2, 0, 0, 1, 2, 3, 4, 3, 2, 1, 0, 3, 4 };
         add_block(g, -900, 360, 1800, 340, 0, 99999);
         add_walls(g, 900);
-        for (i = 0; i < 11; i++) {
+        for (i = 0; i < 30; i++) {
             int k;
-            for (k = 0; k < (int)C[i][1]; k++) {
-                float y = 360 - (k + 1) * CRATE;
-                if (k == (int)C[i][2]) put_tnt(g, C[i][0], y);
-                else put_crate(g, C[i][0], y, 60);
+            for (k = 0; k < H[i]; k++) {
+                float x = -840.0f + i * CRATE, y = 360 - (k + 1) * CRATE;
+                if ((i * 7 + k * 3) % 17 == 4) put_tnt(g, x, y);
+                else put_crate(g, x, y, 55);
             }
         }
+        add_block(g, -420, 40, 190, 24, 1, 110);    /* shelves, loaded too */
+        add_block(g,  250, 40, 190, 24, 1, 110);
+        stack(g, -390, 40, 2); stack(g, -334, 40, 1);
+        stack(g, 290, 40, 1); stack(g, 346, 40, 2);
         break;
     }
     case STAGE_SPIKES:                              /* one slip and you are kebab */
@@ -1543,11 +1544,23 @@ static void explode(Game *g, float x, float y, int owner)
         }
         if (b->crate && b->hp > 0) {                /* crates go flying */
             float cx = b->x + b->w / 2 - x, cy = b->y + b->h / 2 - y;
-            float d = sqrtf(cx * cx + cy * cy) + 0.01f;
-            if (d < 190)
-                knock_crate(g, k, cx / d * 16 * (1.3f - d / 190),
-                            cy / d * 16 * (1.3f - d / 190) - 7, d < 90 ? 80 : 30);
+            float d = sqrtf(cx * cx + cy * cy) + 0.01f, f = 1.25f - d / 320.0f;
+            if (d < 75)
+                hurt_block(g, b, 999);
+            else if (d < 320)
+                knock_crate(g, k, cx / d * 19 * f + (game_rand(g, 9) - 4),
+                            cy / d * 12 * f - 16 * f - game_rand(g, 5), d < 130 ? 30 : 8);
         }
+    }
+    for (k = 0; k < MAX_LOOSE; k++) {               /* and those already loose */
+        Loose *c = &g->loose[k];
+        float cx = c->x - x, cy = c->y - y, d = sqrtf(cx * cx + cy * cy) + 0.01f;
+        if (!c->live || d > 260 || c->ice) continue;
+        c->vx += cx / d * 12 * (1.0f - d / 260);
+        c->vy += cy / d * 8 * (1.0f - d / 260) - 8 * (1.0f - d / 260);
+        c->av += (game_rand(g, 21) - 10) * 0.025f;
+        if (c->tnt && d < 150) { c->live = 0; add_fuse(g, c->x, c->y, 6); }
+        else if (d < 70) { c->live = 0; shatter(g, c->x - CRATE / 2, c->y - CRATE / 2, CRATE, CRATE); }
     }
 }
 
@@ -1772,14 +1785,22 @@ static void update_crates(Game *g)
         Loose *c = &g->loose[i];
         float prev, floor;
         if (!c->live) continue;
-        c->vy = fminf(c->vy + 0.6f, 20.0f);
-        if (solid_at(g, c->x + c->vx + (c->vx > 0 ? r : -r), c->y)) c->vx *= -0.4f;
+        c->vy = fminf(c->vy + 0.55f, 20.0f);
+        for (j = i + 1; j < MAX_LOOSE; j++) {       /* crate against crate */
+            Loose *o = &g->loose[j];
+            float dx = o->x - c->x, dy = o->y - c->y, push, t;
+            if (!o->live || fabsf(dx) >= CRATE * 0.92f || fabsf(dy) >= CRATE * 0.92f) continue;
+            push = (CRATE * 0.92f - fabsf(dx)) * 0.12f * (dx < 0 ? -1.0f : 1.0f);
+            c->vx -= push; o->vx += push;
+            t = c->vx; c->vx = c->vx * 0.7f + o->vx * 0.3f; o->vx = o->vx * 0.7f + t * 0.3f;
+            c->av -= push * 0.004f; o->av += push * 0.004f;
+        }
+        if (solid_at(g, c->x + c->vx + (c->vx > 0 ? r : -r), c->y)) { c->vx *= -0.55f; c->av = -c->av; }
         else c->x += c->vx;
         prev = c->y;
         c->y += c->vy;
         c->ang += c->av;
         if (c->y > KILL_Y) { c->live = 0; continue; }
-        if (c->vy == 0.6f) c->vx *= 0.9f;
         if (c->vy > 6)          /* dropping on a head: crushed */
             for (j = 0; j < NPLAYERS; j++) {
                 Player *p = &g->pl[j];
@@ -1805,13 +1826,14 @@ static void update_crates(Game *g)
         } else if (c->tnt && c->vy > 11) {
             c->live = 0;
             add_fuse(g, c->x, c->y, 1);
-        } else if (c->vy > 15 && game_rand(g, 3) == 0) {   /* smashed to bits */
+        } else if (c->vy > 13 && game_rand(g, 2) == 0) {   /* smashed to bits */
             c->live = 0;
             shatter(g, c->x - r, c->y - r, CRATE, CRATE);
-        } else if (c->vy > 6) {
-            c->vy *= -0.3f;
-            c->vx *= 0.6f;
-            c->av *= 0.6f;
+        } else if (c->vy > 3.5f) {                  /* bounce and roll on */
+            if (c->vy > 8) g->sfx |= SFX_SMASH;
+            c->vy *= -0.42f;
+            c->vx *= 0.78f;
+            c->av = c->vx * 0.03f;
         } else {                                    /* at rest: solid again */
             c->live = 0;
             {

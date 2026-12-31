@@ -326,11 +326,11 @@ int main(int argc, char **argv)
     g.count = 0;
     g.drop_timer = 1000000;
     run(10);
-    teleport(2, -150, 360); teleport(3, -600, 360);
+    teleport(2, 215, 360); teleport(3, -800, 360);
     g.pl[2].weapon = W_PISTOL; g.pl[2].ammo = 7;
     for (k = 0, i = 0; i < g.nblocks; i++) k += g.block[i].crate == 2 && g.block[i].hp > 0;
     assert(k >= 3);
-    in[2].ax = 1; in[2].ay = 0.12f; in[2].attack = 1; run(1); in[2].attack = 0; run(40);
+    in[2].ax = 1; in[2].ay = 0.25f; in[2].attack = 1; run(1); in[2].attack = 0; run(40);
     for (f = 0, i = 0; i < g.nblocks; i++) f += g.block[i].crate == 2 && g.block[i].hp > 0;
     assert(f < k);
 
@@ -339,11 +339,15 @@ int main(int argc, char **argv)
     game_next_round(&g);
     g.count = 0;
     g.drop_timer = 1000000;
-    for (i = 0; i < g.nblocks && !(g.block[i].crate && g.block[i].x == 590); i++) ;
+    for (i = 0; i < g.nblocks && !(g.block[i].crate && g.block[i].hp > 0); i++) ;
     assert(i < g.nblocks);
-    teleport(0, 540, 360); g.pl[0].grounded = 1;
-    in[0].move = 1; run(12);
-    assert(g.block[i].x > 595 || g.block[i].hp <= 0);
+    g.block[g.nblocks] = g.block[i];            /* a lone one in an aisle */
+    i = g.nblocks++;
+    g.block[i].crate = 1;
+    g.block[i].x = g.block[i].hx = -150; g.block[i].y = g.block[i].hy = 360 - CRATE;
+    teleport(0, -72, 360); g.pl[0].grounded = 1;
+    in[0].move = -1; run(12);
+    assert(g.block[i].x < -155 || g.block[i].hp <= 0);
 
     for (k = W_MINIGUN; k < NWEAPONS; k++) {    /* every new weapon hurts */
         all_human();
