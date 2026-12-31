@@ -425,24 +425,33 @@ int main(int argc, char **argv)
         static Game q;
         Surface s = { malloc(W * H * 4), W, H };
         Input none4[NPLAYERS];
-        int col[4] = { 0, 1, 2, 3 }, mode, f, rounds, zaps;
+        int col[4] = { 0, 1, 2, 3 }, mode, f, rounds, zaps, last = 0, dealt[8] = { 0 };
         memset(none4, 0, sizeof(none4));
         for (mode = MODE_SURVIVE; mode < NMODES; mode++) {
             game_init(&q);
             q.mode = mode;
             game_start(&q, 4, col);
-            for (f = rounds = zaps = 0; f < 30000; f++) {
+            for (f = rounds = zaps = 0; f < (mode == MODE_RANDOM ? 90000 : 30000); f++) {
                 int before = q.round, i;
                 game_update(&q, none4, 1280, 720);
                 if (f % 5 == 0) render_game(&s, &q);
                 rounds += q.round != before;
                 for (i = 0; i < NPLAYERS; i++) zaps += q.lights.zap[i].t == 23;
                 assert(q.mode == mode);
-                for (i = 0; i < NPLAYERS; i++) assert(q.pl[i].weapon == W_NONE);
+                for (i = 0; i < NPLAYERS; i++)
+                    assert((q.rule != MODE_SURVIVE && q.rule != MODE_LIGHTS) || q.pl[i].weapon == W_NONE);
+                if (mode == MODE_RANDOM && q.round != before) {
+                    dealt[q.rule]++;
+                    if (q.rule != MODE_FIGHT) assert(last == MODE_FIGHT);   /* never back to back */
+                    last = q.rule;
+                }
             }
             printf("mode %d: %d rounds, %d zaps\n", mode, rounds, zaps);
             assert(rounds > 2);
         }
+        printf("random: fight %d, survive %d, lights %d, blast %d, dragon %d\n", dealt[MODE_FIGHT],
+               dealt[MODE_SURVIVE], dealt[MODE_LIGHTS], dealt[RULE_BLAST], dealt[RULE_DRAGON]);
+        assert(dealt[MODE_SURVIVE] && dealt[MODE_LIGHTS] && dealt[RULE_BLAST] && dealt[RULE_DRAGON]);
     }
     printf("all tests passed\n");
     return 0;

@@ -474,6 +474,17 @@ static void channel(const Tv *t, int mode, uint32_t f)
                     i == 11 ? 0x00D8F060u : 0x009BD24Au);
         v = tv_at(t, 20, -12);
         draw_text(t->s, (int)v.x, (int)v.y - 4 * (t->s->h / 120), t->s->h / 120, n, 0x00FFE05Au);
+    } else if (mode == MODE_RANDOM) {                   /* who knows? */
+        static const uint32_t BG[4] = { 0x00602890u, 0x00903060u, 0x00285890u, 0x00906028u };
+        Vec v;
+        tv_box(t, -76, -50, 42, 48, BG[(f / 14) % 4]);
+        for (i = 0; i < 10; i++) {
+            float a = f * 0.05f + i * 0.628f;
+            tv_disc(t, -17 + cosf(a) * 44, -10 + sinf(a) * 30, 3 + (i & 1) * 2,
+                    i & 1 ? 0x00FFE05Au : 0x0070F0FFu);
+        }
+        v = tv_at(t, -17, -10 + sinf(f * 0.15f) * 4);
+        draw_text(t->s, (int)v.x, (int)v.y - 4 * (t->s->h / 90), t->s->h / 90, "?", 0x00FFFFFFu);
     } else {                                            /* she is watching */
         int red = (f / 70) & 1;
         float x = -17, y = -6 + sinf(f * 0.07f) * 3;
@@ -494,8 +505,8 @@ static void channel(const Tv *t, int mode, uint32_t f)
 /* The old TV: hit it, snow, and then the channel is the mode. */
 static void mode_tv(const Surface *s, const Camera *c, const Menu *m)
 {
-    static const char *const NAME[NMODES] = { "FIGHT", "SURVIVAL", "GREEN & RED" };
-    static const uint32_t LAMP[NMODES] = { 0x0060A8FFu, 0x0070FF80u, 0x00FF4050u };
+    static const char *const NAME[NMODES] = { "FIGHT", "SURVIVAL", "GREEN & RED", "RANDOM" };
+    static const uint32_t LAMP[NMODES] = { 0x0060A8FFu, 0x0070FF80u, 0x00FF4050u, 0x00E070FFu };
     int hit = m->tv_t < 36, snow = m->tv_t < TV_STATIC, i, j;
     float k = hit ? (36 - m->tv_t) / 36.0f : 0;
     Tv t;
@@ -551,7 +562,7 @@ static void mode_tv(const Surface *s, const Camera *c, const Menu *m)
     tv_line(&t, -70, -44, -70, -30, 2.2f, 0x00D8E8F8u);
 
     for (i = 0; i < 2; i++) {                                   /* knobs */
-        float y = -36.0f + i * 26, q = -1.6f + (i ? 0.3f : m->mode * 1.2f);
+        float y = -36.0f + i * 26, q = -1.6f + (i ? 0.3f : m->mode * 1.1f);
         tv_disc(&t, 67, y, 11, 0x00281408u);
         tv_disc(&t, 67, y, 8.5f, 0x00D8C8A0u);
         tv_line(&t, 67, y, 67 + cosf(q) * 8, y + sinf(q) * 8, 2, 0x00281408u);

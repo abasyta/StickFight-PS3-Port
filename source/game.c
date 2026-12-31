@@ -381,12 +381,39 @@ const uint32_t game_colors[NCOLORS] = {
 
 static const int CALM[] = { STAGE_BLOCKS, STAGE_FOREST, STAGE_DESERT, STAGE_ICE };
 
+/* RANDOM: mostly plain fights. Each special turns up once before any of them
+   comes again, with one or two plain rounds in between. */
+static void deal_rule(Game *g)
+{
+    static const int SPECIAL[4] = { MODE_SURVIVE, MODE_LIGHTS, RULE_BLAST, RULE_DRAGON };
+    int i, k;
+    if (g->plain > 0 || g->round == 0) {
+        if (g->plain > 0) g->plain--;
+        g->rule = MODE_FIGHT;
+        return;
+    }
+    if (g->mix_at % 4 == 0) {
+        int last = g->mix[3];
+        for (i = 0; i < 4; i++) g->mix[i] = SPECIAL[i];
+        for (i = 3; i > 0; i--) {
+            int t = g->mix[i];
+            k = game_rand(g, i + 1);
+            g->mix[i] = g->mix[k]; g->mix[k] = t;
+        }
+        if (g->mix[0] == last) { g->mix[0] = g->mix[1]; g->mix[1] = last; }
+    }
+    g->rule = g->mix[g->mix_at++ % 4];
+    g->plain = 1 + game_rand(g, 2);
+}
+
 static void new_round(Game *g)
 {
     int i, k;
 
+    g->rule = g->mode;
+    if (g->mode == MODE_RANDOM) deal_rule(g);
     g->stage = g->round % NSTAGES;
-    if (g->shuffle) {                       /* every stage once, in any order */
+    if (g->shuffle && g->rule != MODE_SURVIVE && g->rule != MODE_LIGHTS && g->rule != RULE_DRAGON) {                       /* every stage once, in any order */
         if (g->bag_at == 0 || g->bag_at >= NROTATION) {
             int last = g->bag[NROTATION - 1], n = 0;
             for (i = 0; i < NSTAGES; i++)
@@ -401,8 +428,10 @@ static void new_round(Game *g)
         }
         g->stage = g->bag[g->bag_at++];
     }
-    if (g->mode != MODE_FIGHT)          /* still ground only; no ice for red light */
-        g->stage = CALM[g->round % (g->mode == MODE_SURVIVE ? 4 : 3)];
+    if (g->rule == MODE_SURVIVE || g->rule == MODE_LIGHTS)  /* still ground; no ice for red light */
+        g->stage = CALM[g->round % (g->rule == MODE_SURVIVE ? 4 : 3)];
+    else if (g->rule == RULE_DRAGON)
+        g->stage = CALM[g->round % 3];
     memset(g->bomb, 0, sizeof(g->bomb));
     memset(&g->lights, 0, sizeof(g->lights));
     g->lights.len = 150;
@@ -467,8 +496,12 @@ static void new_round(Game *g)
         g->ev = game_rand(g, NEVENTS);
         g->ev_dir = game_rand(g, 2) ? 1 : -1;
     }
-    if (g->mode != MODE_FIGHT) {
-        g->ev_at = g->mode == MODE_SURVIVE ? 900 : 0;
+    if (g->rule == MODE_SURVIVE || g->rule == MODE_LIGHTS) {
+        g->ev_at = g->rule == MODE_SURVIVE ? 900 : 0;
+        g->ev = EV_DRAGON;
+        g->ev_dir = game_rand(g, 2) ? 1 : -1;
+    } else if (g->rule == RULE_DRAGON) {
+        g->ev_at = 150;
         g->ev = EV_DRAGON;
         g->ev_dir = game_rand(g, 2) ? 1 : -1;
     }
@@ -476,7 +509,7 @@ static void new_round(Game *g)
     memset(g->splat, 0, sizeof(g->splat));
     g->winner = -1;
     g->round++;
-    if (g->shuffle && g->mode == MODE_FIGHT && g->round % BOX_EVERY == 0) {
+    if (g->shuffle && g->rule == MODE_FIGHT && g->round % BOX_EVERY == 0) {
         static const float AT[5] = { 0, -200, 200, -450, 450 };
         int k5;
         for (k5 = 0; k5 < 5 && game_floor_below(g, AT[k5], -450) >= KILL_Y; k5++) ;
@@ -2342,7 +2375,7 @@ static void hurt_dragon(Game *g, int dmg)
     g->shake = 18;
     g->freeze = 8;
     g->sfx |= SFX_BOOM;
-    if (g->mode != MODE_FIGHT) return;              /* no weapons here */
+    if (g->rule == MODE_SURVIVE || g->rule == MODE_LIGHTS) return;  /* no weapons here */
     for (dmg = 0; dmg < MAX_DROPS - 1; dmg++)       /* make room for the prize */
         if (g->drop[dmg].type == W_NONE) break;
     g->drop[dmg].type = W_NONE;
@@ -2434,7 +2467,7 @@ static void update_drops(Game *g)
 {
     int i, j, k;
 
-    if (--g->drop_timer <= 0 && g->mode == MODE_FIGHT) {
+    if (--g->drop_timer <= 0 && g->rule != MODE_SURVIVE && g->rule != MODE_LIGHTS) {
         /* any weapon with any other: strong and weak land together */
         int n = 1 + (game_rand(g, 3) == 0) + (game_rand(g, 10) == 0);
         for (i = 0; i < n; i++) {
@@ -2807,7 +2840,7 @@ static void update_survive(Game *g)
     int i, j, t = g->round_t, every;
     if (g->over_t) return;
     every = 70 - t / 45;
-    if (t % (every < 16 ? 16 : every) == 0) {
+    if (g->rule == MODE_SURVIVE && t % (every < 16 ? 16 : every) == 0) {
         Snake *s = add_snake(g, (float)(game_rand(g, 1300) - 650), -460, -1, 900);
         if (s) s->vy = 2;
     }
@@ -2823,7 +2856,7 @@ static void update_survive(Game *g)
             g->bomb[i].vx = g->bomb[i].vy = 0;
             break;
         }
-    if (t > g->ev_at + DRAGON_TIME + 600) {         /* it comes back */
+    if (g->rule == MODE_SURVIVE && t > g->ev_at + DRAGON_TIME + 600) {   /* it comes back */
         g->ev_at = t + 1;
         g->ev_dir = -g->ev_dir;
     }
@@ -2994,8 +3027,8 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
     update_bullets(g);
     update_drops(g);
     update_event(g);
-    if (g->mode == MODE_SURVIVE) update_survive(g);
-    if (g->mode == MODE_LIGHTS) update_lights(g, seen);
+    if (g->rule == MODE_SURVIVE || g->rule == RULE_BLAST) update_survive(g);
+    if (g->rule == MODE_LIGHTS) update_lights(g, seen);
     update_box(g);
     update_laser(g);
     update_snakes(g);

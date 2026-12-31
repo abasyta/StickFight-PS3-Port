@@ -2606,7 +2606,7 @@ void render_game(const Surface *s, const Game *g)
         world_line(s, cam, pl->x - 24, pl->p[P_HEAD].y + 2, pl->x - 8, pl->p[P_HEAD].y - 14, 4, 0x00FFFFFFu);
     }
 
-    if (g->mode == MODE_SURVIVE && g->over_t <= WIN_HOLD)
+    if ((g->rule == MODE_SURVIVE || g->rule == RULE_BLAST) && g->over_t <= WIN_HOLD)
         draw_bombs(s, cam, g);
 
     if (game_dragon_here(g) && g->over_t <= WIN_HOLD)
@@ -2769,9 +2769,9 @@ void render_game(const Surface *s, const Game *g)
         const char *word = g->count > 0 ? num : "FIGHT!";
         text(s, s->w / 2, s->h / 4, px, word, g->count > 0 ? 0x00FFFFFFu : 0x00FFD83Du);
     }
-    if (g->mode == MODE_LIGHTS && g->over_t <= WIN_HOLD)
+    if (g->rule == MODE_LIGHTS && g->over_t <= WIN_HOLD)
         draw_ghost(s, g, cam);
-    if (g->mode == MODE_SURVIVE && g->count == 0 && g->over_t == 0) {
+    if (g->rule == MODE_SURVIVE && g->count == 0 && g->over_t == 0) {
         char clock[16];
         int sec = g->round_t / 60;
         snprintf(clock, sizeof(clock), "%d:%02d", sec / 60, sec % 60);
@@ -2784,6 +2784,14 @@ void render_game(const Surface *s, const Game *g)
             "DESERT", "CAVE", "PIRATE SHIP", "MUSHROOMS", "BLOCK HILLS"
         };
         draw_text(s, s->w / 2, s->h / 24, s->h / 180, NAME[g->stage], 0x00E8ECF8u);
+        if (g->mode == MODE_RANDOM) {                   /* what did we get? */
+            const char *r = g->rule == MODE_SURVIVE ? "SURVIVAL!" :
+                            g->rule == MODE_LIGHTS ? "GREEN & RED!" :
+                            g->rule == RULE_BLAST ? "DYNAMITE RAIN!" :
+                            g->rule == RULE_DRAGON ? "DRAGON!" : "NORMAL FIGHT";
+            draw_text(s, s->w / 2, s->h * 52 / 100, s->h / 130, r,
+                      g->rule == MODE_FIGHT ? 0x00FFFFFFu : 0x00FF8840u);
+        }
     }
     if (g->over_t > 0 && g->over_t < KO_SLOW) {         /* cinema bars */
         int bar = s->h * (g->over_t < 8 ? g->over_t : 8) / 80;

@@ -16,7 +16,10 @@
 #define SCARF       4
 #define MAX_BOMBS      14
 #define BOMB_COUNT     60             /* frames for each of 3, 2, 1 */
-enum { MODE_FIGHT, MODE_SURVIVE, MODE_LIGHTS, NMODES };
+/* What the TV offers; a round's rule is one of these or of the two extras
+   that only RANDOM deals out. */
+enum { MODE_FIGHT, MODE_SURVIVE, MODE_LIGHTS, MODE_RANDOM, NMODES,
+       RULE_BLAST = NMODES, RULE_DRAGON };
 enum { L_GREEN, L_TURN, L_RED };
 #define MAX_SNAKES  24
 #define PIT_FLOOR   360.0f
@@ -149,7 +152,8 @@ typedef struct {
     int ev, ev_at, ev_dir;          /* mid-round event; 0 = none this round */
     int drg_hp, drg_hurt;
     struct { float x, y, vy; int state, t, roll; } box;   /* 0 none, 1 waiting, 2 rolling */
-    int mode;
+    int mode, rule;                 /* chosen; what this round actually is */
+    int mix[4], mix_at, plain;      /* RANDOM: specials left, plain rounds due */
     struct { float x, y, vx, vy; int live, t; } bomb[MAX_BOMBS]; /* t: lit on landing */
     struct {                        /* green light, red light */
         int phase, t, len, react[NPLAYERS];

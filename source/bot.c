@@ -68,10 +68,10 @@ void bot_think(Game *g, int me, Input *out)
     if (g->mind[me].skip_t > 0) g->mind[me].skip_t--;
     if (p->ragdoll) { g->mind[me].see_t = 0; return; }
 
-    if (g->mode == MODE_LIGHTS && g->lights.phase != L_GREEN &&
+    if (g->rule == MODE_LIGHTS && g->lights.phase != L_GREEN &&
         (g->lights.phase == L_RED ? g->lights.t + 16 : g->lights.t) >= g->lights.react[me])
         return;                             /* she is looking */
-    if (g->mode == MODE_SURVIVE) {          /* dynamite first, then snakes */
+    if (g->rule == MODE_SURVIVE || g->rule == RULE_BLAST) {          /* dynamite first, then snakes */
         for (i = 0; i < MAX_BOMBS; i++) {
             float d = p->x - g->bomb[i].x;
             if (!g->bomb[i].live || g->bomb[i].t < 40 || fabsf(d) > 170 ||
