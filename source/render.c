@@ -662,27 +662,6 @@ static void draw_gun(const Surface *s, const Camera *c, int type,
     case W_CLUSTER: GUN(CLUSTER); break;
     case W_FLAMER: GUN(FLAMER); break;
     case W_CANNON: GUN(CANNON); break;
-    case W_NOVA: {                                  /* a dragon's head that spits stars */
-        static const Shape NOVA[] = {
-            { 0x00301850u, 4, { -14,0, -4,0, -10,19, -20,17 } },                 /* grip */
-            { 0x00E8C060u, 4, { -20,17, -10,19, -11,23, -21,21 } },
-            { 0x00301850u, 8, { -30,-9, -16,-17, 6,-19, 20,-14, 20,0, 2,4, -18,3, -30,-2 } },
-            { 0x00E8E0F8u, 4, { -12,-17, -40,-34, -30,-21, -22,-14 } },          /* horns */
-            { 0x00E8E0F8u, 4, { 0,-19, -22,-38, -10,-22, -6,-18 } },
-            { 0x008838E0u, 6, { 4,-19, 26,-24, 48,-19, 66,-16, 62,-11, 20,-8 } },  /* upper jaw */
-            { 0x008838E0u, 6, { 18,-2, 42,3, 60,8, 56,11, 30,11, 10,3 } },        /* lower jaw */
-            { 0x00F8F8FFu, 4, { 36,-12, 41,-12, 39,-5, 38,-5 } },                 /* fangs */
-            { 0x00F8F8FFu, 4, { 50,-13, 55,-13, 53,-6, 52,-6 } },
-            { 0x00F8F8FFu, 4, { 42,3, 47,4, 45,-3, 44,-3 } },
-            { 0x00FFD820u, 4, { 6,-15, 17,-13, 14,-9, 7,-10 } },                  /* eye */
-            { 0x00C060FFu, 4, { -26,-6, -18,-12, -12,-6, -19,0 } },               /* scales */
-            { 0x00C060FFu, 4, { -12,-6, -4,-12, 2,-6, -5,0 } },
-        };
-        GUN(NOVA);
-        world_disc(s, c, x + ax * 54 - nx * 3, y + ay * 54 - ny * 3, 7.5f, 0x0060F0FFu);
-        world_disc(s, c, x + ax * 54 - nx * 3, y + ay * 54 - ny * 3, 3.5f, 0x00FFFFFFu);
-        break;
-    }
     case W_DRAGON:                                  /* the prize: a golden maw */
         GUN(CANNON);
         for (i = 0; i < 6; i++)
@@ -2316,7 +2295,7 @@ void render_game(const Surface *s, const Game *g)
         if (d->vy > 0)                  /* light beam: everyone sees it coming */
             world_rect(s, cam, d->x - 2, d->y - 190, 4, 170, 0x008A84B8u);
         glow(s, cam, d->x, d->y - 9, 36.0f + (g->frame / 8) % 5,
-             d->type == W_HOLE || d->type == W_NOVA ? 0x00B070FFu : 0x00B8C8F0u, 120);
+             d->type == W_HOLE ? 0x00B070FFu : 0x00B8C8F0u, 120);
         draw_gun(s, cam, d->type, d->x - 6, d->y - 8, cosf(d->spin), sinf(d->spin));
     }
 
@@ -2387,14 +2366,6 @@ void render_game(const Surface *s, const Game *g)
         if (b->kind == B_HOLE) {
             world_disc(s, cam, b->x, b->y, 12.0f, 0x00B070FFu);
             world_disc(s, cam, b->x, b->y, 9.0f, 0x00080A12u);
-            continue;
-        }
-        if (b->kind == B_NOVA) {            /* a violet orb, two sparks circling */
-            float a = g->frame * 0.55f + i;
-            glow(s, cam, b->x, b->y, 30, 0x009030FFu, 210);
-            world_disc(s, cam, b->x, b->y, 8.0f, 0x00E0B0FFu);
-            world_disc(s, cam, b->x + cosf(a) * 14, b->y + sinf(a) * 14, 3.5f, 0x0060F0FFu);
-            world_disc(s, cam, b->x - cosf(a) * 14, b->y - sinf(a) * 14, 3.5f, 0x00FF70E0u);
             continue;
         }
         if (b->kind == B_BOUNCE) {

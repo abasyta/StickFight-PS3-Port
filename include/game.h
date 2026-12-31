@@ -32,8 +32,8 @@ enum { P_HEAD, P_CHEST, P_HIP, P_ELBOW_L, P_HAND_L, P_ELBOW_R, P_HAND_R,
 enum { W_NONE, W_PISTOL, W_SHOTGUN, W_ROCKET, W_SMG, W_GRENADE, W_SNAKE,
        W_SWORD, W_SPEAR, W_HOLE, W_MINIGUN, W_SNIPER, W_LASER, W_BOUNCE, W_HAMMER,
        W_BIGSNAKE, W_REVOLVER, W_M4, W_RIFLE, W_STICK, W_CLUSTER, W_FLAMER,
-       W_CANNON, W_PLASMA, W_SWARM, W_DRAGON, W_NOVA, NWEAPONS };
-enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME, B_NOVA };
+       W_CANNON, W_PLASMA, W_SWARM, W_DRAGON, NWEAPONS };
+enum { B_LEAD, B_ROCKET, B_GRENADE, B_SNAKE, B_HOLE, B_BOUNCE, B_BIGSNAKE, B_FLAME };
 #define IS_LOB(k) ((k) == B_GRENADE || (k) == B_SNAKE || (k) == B_HOLE || (k) == B_BIGSNAKE)
 enum { STAGE_ICE, STAGE_CRATES, STAGE_SPIKES, STAGE_CHAINS, STAGE_BOULDER, STAGE_FOREST,
        STAGE_TOWERS, STAGE_PIT, STAGE_ARENA, STAGE_CRUSHERS, STAGE_FACTORY, STAGE_RAIN,
@@ -172,7 +172,7 @@ void bot_think(Game *g, int me, Input *out);
 #define BALL_R      200.0f
 #define BALL_FIRST  420           /* about seven seconds into the round */
 #define GROUND_Y    300.0f
-#define BOX_EVERY    5              /* rounds between mystery boxes */
+#define BOX_EVERY    6              /* rounds between mystery boxes */
 #define ROLL_TIME   100
 #define KO_SLOW     32              /* steps played at a third speed */
 enum { EV_SNAKES, EV_DRAGON, NEVENTS };
