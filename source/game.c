@@ -379,7 +379,12 @@ const uint32_t game_colors[NCOLORS] = {
     0x00E070FFu, 0x00FF8A2Eu, 0x0040E8D0u, 0x00F0F2F8u
 };
 
-static const int CALM[] = { STAGE_BLOCKS, STAGE_FOREST, STAGE_DESERT, STAGE_ICE };
+/* Stages that do not carry you about by themselves: green light, red light
+   takes the first CALM_RED of them, survival takes them all. */
+static const int CALM[] = { STAGE_BLOCKS, STAGE_FOREST, STAGE_DESERT, STAGE_CRATES,
+                            STAGE_TOWERS, STAGE_CAVE, STAGE_ICE, STAGE_RAIN, STAGE_SHROOM };
+#define CALM_RED 6
+#define CALM_ALL ((int)(sizeof(CALM) / sizeof(CALM[0])))
 
 /* RANDOM: mostly plain fights. Each special turns up once before any of them
    comes again, with one or two plain rounds in between. */
@@ -417,7 +422,7 @@ static void new_round(Game *g)
         if (g->bag_at == 0 || g->bag_at >= NROTATION) {
             int last = g->bag[NROTATION - 1], n = 0;
             for (i = 0; i < NSTAGES; i++)
-                if (i != STAGE_CHAINS) g->bag[n++] = i;
+                if (i != STAGE_CHAINS && i != STAGE_CRUSHERS) g->bag[n++] = i;
             for (i = n - 1; i > 0; i--) {
                 int t = g->bag[i];
                 k = game_rand(g, i + 1);
@@ -429,9 +434,9 @@ static void new_round(Game *g)
         g->stage = g->bag[g->bag_at++];
     }
     if (g->rule == MODE_SURVIVE || g->rule == MODE_LIGHTS)  /* still ground; no ice for red light */
-        g->stage = CALM[g->round % (g->rule == MODE_SURVIVE ? 4 : 3)];
+        g->stage = CALM[g->round % (g->rule == MODE_SURVIVE ? CALM_ALL : CALM_RED)];
     else if (g->rule == RULE_DRAGON)
-        g->stage = CALM[g->round % 3];
+        g->stage = CALM[g->round % CALM_RED];
     memset(g->bomb, 0, sizeof(g->bomb));
     memset(&g->lights, 0, sizeof(g->lights));
     g->lights.len = 150;
@@ -2948,6 +2953,60 @@ static void update_lights(Game *g, const Input cur[NPLAYERS])
     }
 }
 
+/* Nothing may stay buried: shoved, thrown or getting up, whatever ended the
+   frame inside solid ground is put back out of it. Up if the top is near,
+   else out of the nearer side (never out through an end wall). */
+static int dig_out(const Game *g, float *x, float *y)
+{
+    int i, pass, moved = 0;
+    for (pass = 0; pass < 3; pass++) {
+        for (i = 0; i < g->nblocks; i++) {
+            const Block *b = &g->block[i];
+            float mid = b->x + b->w * 0.5f;
+            if (b->hp <= 0 || b->oneway || b->crate || *x <= b->x || *x >= b->x + b->w ||
+                *y <= b->y + 2.0f || *y >= b->y + b->h)
+                continue;
+            if (*y - b->y <= 130.0f)                    *y = b->y;
+            else if (mid > 800.0f)                      *x = b->x - 1;
+            else if (mid < -800.0f)                     *x = b->x + b->w + 1;
+            else                                        *x = *x < mid ? b->x - 1 : b->x + b->w + 1;
+            moved = 1;
+            break;
+        }
+        if (i == g->nblocks) break;
+    }
+    return moved;
+}
+
+static void unbury(Game *g)
+{
+    int i, k;
+    for (i = 0; i < NPLAYERS; i++) {
+        Player *p = &g->pl[i];
+        float x, y, dx, dy;
+        if (p->out) continue;
+        x = p->ragdoll ? p->p[P_HIP].x : p->x;
+        y = p->ragdoll ? p->p[P_HIP].y : p->y;
+        dx = x; dy = y;
+        if (y >= KILL_Y || !dig_out(g, &x, &y)) continue;
+        dx = x - dx; dy = y - dy;
+        p->x += dx; p->y += dy;
+        for (k = 0; k < NPOINTS; k++) {
+            p->p[k].x += dx; p->p[k].y += dy;
+            p->old[k] = p->p[k];
+        }
+        if (dy < 0) {
+            p->vy = 0;
+            if (!p->ragdoll) p->grounded = 1;
+        }
+    }
+    for (i = 0; i < MAX_DROPS; i++) {
+        Drop *d = &g->drop[i];
+        if (d->type != W_NONE && dig_out(g, &d->x, &d->y))
+            d->vx = d->vy = 0;
+    }
+}
+
 void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
 {
     Input seen[NPLAYERS];
@@ -3055,6 +3114,8 @@ void game_update(Game *g, const Input in[NPLAYERS], int screen_w, int screen_h)
             damage(g, j, 100, g->pl[j].x < s->x ? -12.0f : 12.0f, -16);
         }
     }
+
+    unbury(g);
 
     for (i = 0; i < NPLAYERS; i++) {
         Player *pl = &g->pl[i];
